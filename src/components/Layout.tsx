@@ -134,7 +134,9 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
               <span className="font-bold text-lg tracking-tight text-primary-theme block leading-none">
                 Hermes
               </span>
-              <span className="text-base text-muted-theme">Financeiro • v0.1</span>
+              <span className="text-base text-muted-theme">
+                {user?.role === 'comercial' ? 'Comercial' : 'Gestão'} • {__APP_VERSION__}
+              </span>
             </div>
           </div>
           <button
