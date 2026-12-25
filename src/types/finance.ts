@@ -168,6 +168,7 @@ export interface ClosedMonth {
 export interface FinanceSettings {
   id: string; // 'default'
   emergencyReserveMonths: number;
+  monthlySalesTargetCents?: number;
   updatedAt: string;
 }
 

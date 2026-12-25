@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Award, Clock, DollarSign, Repeat, Target, TrendingUp } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Award, Clock, DollarSign, Filter, PencilLine, Repeat, Target, TrendingUp } from 'lucide-react';
 import {
   BarChart,
   Bar,
@@ -9,15 +9,18 @@ import {
   Tooltip,
   ResponsiveContainer
 } from 'recharts';
+import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
-import { computeCommercialMetrics } from '../lib/commercial';
+import { computeCommercialMetrics, STAGE_WEIGHTS } from '../lib/commercial';
 import {
   addMonthsISO,
   currentMonthISO,
   formatBRL,
   formatPercent,
-  formatRatio
+  formatRatio,
+  parseBRLInput
 } from '../lib/format';
+import { Modal } from '../components/Modal';
 import type { LeadSource, LossReason } from '../types/finance';
 
 const SOURCE_LABELS: Record<LeadSource, string> = {
@@ -37,9 +40,11 @@ const LOSS_LABELS: Record<LossReason, string> = {
 };
 
 export function CommercialMetricsPage() {
-  const { deals, transactions } = useFinanceData();
+  const { deals, transactions, financeSettings } = useFinanceData();
   const curMonth = currentMonthISO();
-  const [windowMonths, setWindowMonths] = useState<1 | 3 | 12>(3);
+  const [windowMonths, setWindowMonths] = useState<1 | 3 | 12>(1);
+  const [targetModalOpen, setTargetModalOpen] = useState(false);
+  const [targetInput, setTargetInput] = useState('');
 
   const monthsList = useMemo(
     () =>
@@ -54,12 +59,28 @@ export function CommercialMetricsPage() {
     [deals, transactions, monthsList]
   );
 
+  const monthlyTargetCents = financeSettings?.monthlySalesTargetCents ?? 25_000_00;
+  const periodTargetCents = monthlyTargetCents * windowMonths;
+  const goalProgress = periodTargetCents > 0 ? metrics.wonInPeriodTotalCents / periodTargetCents : 0;
+
   const sourceChartData = metrics.bySource.map((s) => ({
     name: SOURCE_LABELS[s.source],
-    'Leads': s.total,
-    'Ganhos': s.won,
+    Leads: s.total,
+    Ganhos: s.won,
     'Conversão %': Math.round(s.conversion * 100)
   }));
+
+  const handleSaveTarget = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetCents = parseBRLInput(targetInput);
+    await db.financeSettings.put({
+      id: 'default',
+      emergencyReserveMonths: financeSettings?.emergencyReserveMonths ?? 6,
+      monthlySalesTargetCents: targetCents,
+      updatedAt: new Date().toISOString()
+    });
+    setTargetModalOpen(false);
+  };
 
   return (
     <div className="space-y-6">
@@ -74,29 +95,61 @@ export function CommercialMetricsPage() {
           </p>
         </div>
 
-        <select
-          value={windowMonths}
-          onChange={(e) => setWindowMonths(Number(e.target.value) as 1 | 3 | 12)}
-          className="surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
-        >
-          <option value={1}>Mês Atual</option>
-          <option value={3}>Últimos 3 meses</option>
-          <option value={12}>Últimos 12 meses</option>
-        </select>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setTargetInput((monthlyTargetCents / 100).toFixed(2).replace('.', ','));
+              setTargetModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl surface-elevated text-cyan-400 font-semibold text-base px-3.5 py-2"
+          >
+            <PencilLine className="w-4 h-4" />
+            Meta Mensal ({formatBRL(monthlyTargetCents)})
+          </button>
+          <select
+            value={windowMonths}
+            onChange={(e) => setWindowMonths(Number(e.target.value) as 1 | 3 | 12)}
+            className="surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
+          >
+            <option value={1}>Mês Atual</option>
+            <option value={3}>Últimos 3 meses</option>
+            <option value={12}>Últimos 12 meses</option>
+          </select>
+        </div>
       </div>
 
-      {/* KPIs */}
+      {/* Meta Comercial + Forecast + KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="surface-card rounded-2xl p-5 space-y-2">
+          <div className="flex items-center justify-between text-secondary-theme text-base">
+            <span>Meta de Vendas ({windowMonths}M)</span>
+            <Target className="w-4 h-4 text-emerald-400" />
+          </div>
+          <p className="text-2xl font-bold text-emerald-400">
+            {formatBRL(metrics.wonInPeriodTotalCents)}
+          </p>
+          <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-emerald-500"
+              style={{ width: `${Math.min(100, Math.round(goalProgress * 100))}%` }}
+            />
+          </div>
+          <p className="text-base text-muted-theme">
+            {Math.round(goalProgress * 100)}% da meta ({formatBRL(periodTargetCents)})
+          </p>
+        </div>
+
         <div className="surface-card rounded-2xl p-5">
           <div className="flex items-center justify-between text-secondary-theme text-base">
-            <span>Pipeline em Aberto</span>
-            <Target className="w-4 h-4 text-cyan-400" />
+            <span>Previsão Ponderada (Forecast)</span>
+            <TrendingUp className="w-4 h-4 text-cyan-400" />
           </div>
-          <p className="text-2xl font-bold text-primary-theme mt-2">
-            {formatBRL(metrics.pipelineTotalCents)}
+          <p className="text-2xl font-bold text-cyan-400 mt-2">
+            {formatBRL(metrics.weightedForecastCents)}
           </p>
           <p className="text-base text-muted-theme mt-1">
-            {metrics.openDealsCount} oportunidade(s) ativa(s)
+            Pipeline bruto: {formatBRL(metrics.pipelineTotalCents)} ({metrics.openDealsCount})
           </p>
         </div>
 
@@ -105,7 +158,7 @@ export function CommercialMetricsPage() {
             <span>Taxa de Conversão</span>
             <Award className="w-4 h-4 text-emerald-400" />
           </div>
-          <p className="text-2xl font-bold text-emerald-400 mt-2">
+          <p className="text-2xl font-bold text-primary-theme mt-2">
             {formatPercent(metrics.conversionRate, 1)}
           </p>
           <p className="text-base text-muted-theme mt-1">
@@ -115,26 +168,17 @@ export function CommercialMetricsPage() {
 
         <div className="surface-card rounded-2xl p-5">
           <div className="flex items-center justify-between text-secondary-theme text-base">
-            <span>MRR (Recorrente Ganho)</span>
-            <Repeat className="w-4 h-4 text-cyan-400" />
-          </div>
-          <p className="text-2xl font-bold text-cyan-400 mt-2">
-            {formatBRL(metrics.activeMrrCents)}
-          </p>
-          <p className="text-base text-muted-theme mt-1">
-            Ticket Médio: {metrics.avgTicketCents ? formatBRL(metrics.avgTicketCents) : '—'}
-          </p>
-        </div>
-
-        <div className="surface-card rounded-2xl p-5">
-          <div className="flex items-center justify-between text-secondary-theme text-base">
-            <span>Ciclo Médio de Venda</span>
-            <Clock className="w-4 h-4 text-amber-400" />
+            <span>MRR &amp; Ciclo Médio</span>
+            <Repeat className="w-4 h-4 text-amber-400" />
           </div>
           <p className="text-2xl font-bold text-primary-theme mt-2">
-            {metrics.avgCycleDays !== null ? `${metrics.avgCycleDays} dias` : '—'}
+            {formatBRL(metrics.activeMrrCents)}
           </p>
-          <p className="text-base text-muted-theme mt-1">Da prospecção até o Ganho</p>
+          <p className="text-base text-muted-theme mt-1 inline-flex items-center gap-1">
+            <Clock className="w-3.5 h-3.5" />
+            Ciclo: {metrics.avgCycleDays !== null ? `${metrics.avgCycleDays}d` : '—'} • Ticket:{' '}
+            {metrics.avgTicketCents ? formatBRL(metrics.avgTicketCents) : '—'}
+          </p>
         </div>
       </div>
 
@@ -171,6 +215,45 @@ export function CommercialMetricsPage() {
             {formatRatio(metrics.ltvCacRatio)}
           </p>
           <p className="text-base text-muted-theme mt-1">Saudável: ≥ 3,0x</p>
+        </div>
+      </div>
+
+      {/* Conversão Etapa a Etapa */}
+      <div className="surface-card rounded-2xl p-5 space-y-4">
+        <div>
+          <h3 className="text-base font-semibold text-primary-theme flex items-center gap-2">
+            <Filter className="w-4 h-4 text-cyan-400" />
+            Conversão Etapa a Etapa do Funil
+          </h3>
+          <p className="text-base text-muted-theme">
+            Identifique em qual etapa os leads avançam ou travam (e o peso no Forecast)
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {metrics.stageFunnel.map((step) => {
+            const maxCount = Math.max(1, metrics.stageFunnel[0]?.count || 1);
+            const barPct = Math.round((step.count / maxCount) * 100);
+            return (
+              <div key={step.stage} className="surface-elevated rounded-xl p-3.5 space-y-1.5">
+                <div className="flex items-center justify-between text-base">
+                  <span className="font-semibold text-primary-theme">{step.label}</span>
+                  <span className="text-muted-theme">
+                    {Math.round(STAGE_WEIGHTS[step.stage] * 100)}%
+                  </span>
+                </div>
+                <p className="text-2xl font-bold text-cyan-400">{step.count}</p>
+                <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                  <div className="h-full rounded-full bg-cyan-500" style={{ width: `${barPct}%` }} />
+                </div>
+                <p className="text-base text-secondary-theme">
+                  {step.conversionFromPrev !== null
+                    ? `Avanço: ${formatPercent(step.conversionFromPrev, 0)}`
+                    : 'Topo do funil'}
+                </p>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -224,6 +307,43 @@ export function CommercialMetricsPage() {
           )}
         </div>
       </div>
+
+      <Modal
+        open={targetModalOpen}
+        onClose={() => setTargetModalOpen(false)}
+        title="Definir Meta Comercial Mensal"
+      >
+        <form onSubmit={(e) => void handleSaveTarget(e)} className="space-y-4 text-base">
+          <div>
+            <label className="block text-secondary-theme mb-1">
+              Meta de Novas Vendas / Mês (R$)
+            </label>
+            <input
+              required
+              type="text"
+              value={targetInput}
+              onChange={(e) => setTargetInput(e.target.value)}
+              placeholder="25000,00"
+              className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setTargetModalOpen(false)}
+              className="px-4 py-2 rounded-xl surface-elevated text-secondary-theme"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold"
+            >
+              Salvar Meta
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
