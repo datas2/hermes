@@ -4,6 +4,7 @@ import {
   Bell,
   CheckCircle2,
   Copy,
+  Download,
   FileText,
   Flame,
   History,
@@ -12,6 +13,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  Sparkles,
   Trash2,
   Upload,
   UserCheck,
@@ -27,6 +29,8 @@ import {
   generateFinanceTransactionsFromDeal
 } from '../lib/commercial';
 import { parseLeadsCsv, renderMessageTemplate, type ParsedLeadRow } from '../lib/commercialPlus';
+import { downloadCsvBR, formatCentsForCsv } from '../lib/csvExport';
+import { loadDemoData } from '../lib/demoSeed';
 import { addMonthsISO, formatBRL, formatDateBR, parseBRLInput, todayISO } from '../lib/format';
 import { Modal } from '../components/Modal';
 import type {
@@ -447,6 +451,27 @@ export function CrmPage() {
 
   return (
     <div className="space-y-6">
+      {deals.length === 0 && (
+        <div className="surface-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4 border-emerald-500/30 no-print">
+          <div>
+            <p className="text-base font-semibold text-primary-theme">
+              Seu Funil Comercial está vazio — quer carregar dados de demonstração?
+            </p>
+            <p className="text-base text-secondary-theme">
+              Popula oportunidades no Kanban, catálogo, contratos ativos e histórico em 1 clique.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadDemoData()}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5"
+          >
+            <Sparkles className="w-4 h-4" />
+            Carregar Dados Demo
+          </button>
+        </div>
+      )}
+
       {/* Follow-ups de Hoje / Atrasados */}
       {dueFollowUps.length > 0 && (
         <div className="surface-card rounded-2xl p-4 space-y-2.5 border-amber-500/30 no-print">
@@ -556,6 +581,31 @@ export function CrmPage() {
               className="hidden"
             />
           </label>
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsvBR(
+                `hermes-comercial-negocios-${today}.csv`,
+                ['Título', 'Cliente/Contato', 'Etapa', 'Temperatura', 'Responsável', 'Valor Total'],
+                deals.map((d) => {
+                  const p = d.partnerId ? partnerMap.get(d.partnerId) : undefined;
+                  const totals = computeProposalTotals(d.items, d.discountCents);
+                  return [
+                    d.title,
+                    p?.name || d.contactName || '',
+                    d.stage,
+                    d.temperature || 'warm',
+                    d.ownerName || '',
+                    formatCentsForCsv(totals.grandTotalCents)
+                  ];
+                })
+              )
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl surface-elevated text-emerald-400 font-semibold text-base px-3.5 py-2.5"
+          >
+            <Download className="w-4 h-4" />
+            Exportar CSV
+          </button>
           <button
             type="button"
             onClick={openNewDeal}
