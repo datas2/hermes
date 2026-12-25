@@ -8,12 +8,14 @@ import {
   Plus,
   Repeat,
   Search,
-  Trash2
+  Trash2,
+  Upload
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { downloadCsvBR, formatCentsForCsv } from '../lib/csvExport';
+import { parseCsvTransactions, type CsvImportRow } from '../lib/csvImport';
 import {
   addDaysISO,
   addMonthsISO,
@@ -40,6 +42,12 @@ export function TransactionsPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [attachmentModalTx, setAttachmentModalTx] = useState<Transaction | null>(null);
+  const [csvModalOpen, setCsvModalOpen] = useState(false);
+  const [csvRows, setCsvRows] = useState<CsvImportRow[]>([]);
+  const [csvErrors, setCsvErrors] = useState<string[]>([]);
+  const [csvAccountId, setCsvAccountId] = useState('');
+  const [csvIncomeCatId, setCsvIncomeCatId] = useState('');
+  const [csvExpenseCatId, setCsvExpenseCatId] = useState('');
 
   // Form state
   const [txType, setTxType] = useState<TransactionType>('expense');
@@ -291,6 +299,50 @@ export function TransactionsPage() {
     );
   };
 
+  const handleCsvFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const res = parseCsvTransactions(text);
+    setCsvRows(res.rows);
+    setCsvErrors(res.errors);
+    setCsvAccountId(accounts[0]?.id || '');
+    setCsvIncomeCatId(categories.find((c) => c.type === 'income')?.id || categories[0]?.id || '');
+    setCsvExpenseCatId(categories.find((c) => c.type === 'expense')?.id || categories[0]?.id || '');
+    setCsvModalOpen(true);
+    e.target.value = '';
+  };
+
+  const handleConfirmCsvImport = async () => {
+    if (csvRows.length === 0) return;
+    for (const r of csvRows) {
+      if (closedSet.has(r.date.slice(0, 7))) {
+        setLockError(`Importação CSV bloqueada: o mês ${r.date.slice(0, 7)} está fechado.`);
+        setCsvModalOpen(false);
+        return;
+      }
+    }
+    const now = new Date().toISOString();
+    await db.transactions.bulkPut(
+      csvRows.map((r) => ({
+        id: crypto.randomUUID(),
+        type: r.type,
+        status: r.status,
+        description: r.description,
+        amountCents: r.amountCents,
+        competenceDate: r.date,
+        dueDate: r.date,
+        settledDate: r.status === 'settled' ? r.date : null,
+        accountId: csvAccountId || accounts[0]?.id || '',
+        categoryId: r.type === 'income' ? csvIncomeCatId : csvExpenseCatId,
+        createdAt: now,
+        updatedAt: now
+      }))
+    );
+    setCsvModalOpen(false);
+    setCsvRows([]);
+  };
+
   const handleDownloadAttachment = (att: { fileName: string; blob: Blob }) => {
     const url = URL.createObjectURL(att.blob);
     const a = document.createElement('a');
@@ -354,6 +406,11 @@ export function TransactionsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl surface-elevated text-cyan-400 font-semibold text-base px-3.5 py-2.5">
+            <Upload className="w-4 h-4" />
+            Importar CSV
+            <input type="file" accept=".csv,.txt" onChange={(e) => void handleCsvFileSelect(e)} className="hidden" />
+          </label>
           <button
             type="button"
             onClick={handleExportCsv}
@@ -859,6 +916,113 @@ export function TransactionsPage() {
                 </button>
               </div>
             ))}
+        </div>
+      </Modal>
+
+      {/* CSV Import Modal */}
+      <Modal
+        open={csvModalOpen}
+        onClose={() => setCsvModalOpen(false)}
+        title="Importar Histórico via CSV"
+        subtitle={`${csvRows.length} lançamento(s) válido(s) prontos para importar.`}
+        maxWidthClass="max-w-2xl"
+      >
+        <div className="space-y-4 text-base">
+          {csvErrors.length > 0 && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-amber-300 space-y-1 max-h-28 overflow-y-auto">
+              {csvErrors.map((err, i) => (
+                <p key={i}>{err}</p>
+              ))}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-secondary-theme mb-1">Conta Destino</label>
+              <select
+                value={csvAccountId}
+                onChange={(e) => setCsvAccountId(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              >
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Categoria Entradas</label>
+              <select
+                value={csvIncomeCatId}
+                onChange={(e) => setCsvIncomeCatId(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              >
+                {categories
+                  .filter((c) => c.type === 'income' || c.type === 'both')
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Categoria Saídas</label>
+              <select
+                value={csvExpenseCatId}
+                onChange={(e) => setCsvExpenseCatId(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              >
+                {categories
+                  .filter((c) => c.type === 'expense' || c.type === 'both')
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="max-h-60 overflow-y-auto surface-elevated rounded-xl p-3 space-y-1.5">
+            {csvRows.slice(0, 20).map((r) => (
+              <div key={r.lineNumber} className="flex items-center justify-between gap-2">
+                <span className="text-secondary-theme truncate">
+                  {formatDateBR(r.date)} — {r.description}
+                </span>
+                <span
+                  className={`font-semibold whitespace-nowrap ${
+                    r.type === 'income' ? 'text-emerald-400' : 'text-rose-400'
+                  }`}
+                >
+                  {r.type === 'income' ? '+' : '-'}
+                  {formatBRL(r.amountCents)}
+                </span>
+              </div>
+            ))}
+            {csvRows.length > 20 && (
+              <p className="text-muted-theme">...e mais {csvRows.length - 20} lançamento(s).</p>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setCsvModalOpen(false)}
+              className="px-4 py-2 rounded-xl surface-elevated text-secondary-theme"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={csvRows.length === 0}
+              onClick={() => void handleConfirmCsvImport()}
+              className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold disabled:opacity-50"
+            >
+              Importar {csvRows.length} Lançamento(s)
+            </button>
+          </div>
         </div>
       </Modal>
     </div>

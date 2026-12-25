@@ -7,6 +7,7 @@ import {
   BarChart3,
   Landmark,
   Settings,
+  Sliders,
   Target,
   Users,
   Sun,
@@ -28,6 +29,7 @@ export type NavTab =
   | 'cashflow'
   | 'reconciliation'
   | 'metrics'
+  | 'simulator'
   | 'budget'
   | 'partners'
   | 'accounts'
@@ -50,6 +52,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ 
   { id: 'cashflow', label: 'Fluxo de Caixa', icon: TrendingUp },
   { id: 'reconciliation', label: 'Conciliação OFX', icon: FileSpreadsheet },
   { id: 'metrics', label: 'Métricas (Status Invest)', icon: BarChart3 },
+  { id: 'simulator', label: 'Simulador ("E se...")', icon: Sliders },
   { id: 'budget', label: 'Orçamento & Aging', icon: Target },
   { id: 'partners', label: 'Parceiros (Clientes/Forn.)', icon: Users },
   { id: 'accounts', label: 'Contas & Cartões', icon: Landmark },

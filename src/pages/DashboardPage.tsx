@@ -1,8 +1,11 @@
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
+  Bell,
   CheckCircle2,
   Landmark,
+  Sparkles,
   TrendingUp,
   Wallet
 } from 'lucide-react';
@@ -20,7 +23,9 @@ import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { buildCashFlowSeries, computeTotalCashBalanceCents } from '../lib/cashflow';
 import { computeDreSummary } from '../lib/metrics';
+import { loadDemoData } from '../lib/demoSeed';
 import {
+  addDaysISO,
   addMonthsISO,
   currentMonthISO,
   formatBRL,
@@ -32,9 +37,10 @@ import {
 import type { NavTab } from '../components/Layout';
 
 export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => void }) {
-  const { accounts, categories, transactions } = useFinanceData();
+  const { accounts, categories, transactions, budgets, financeSettings } = useFinanceData();
   const currentMonth = currentMonthISO();
   const today = todayISO();
+  const next7Days = addDaysISO(today, 7);
 
   const totalCashCents = computeTotalCashBalanceCents(accounts, transactions);
 
@@ -84,8 +90,119 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
     });
   };
 
+  // Central de Alertas
+  const alerts: Array<{ id: string; level: 'risk' | 'attention'; text: string; actionTab: NavTab }> = [];
+  const overdueCount = transactions.filter(
+    (t) => t.status === 'pending' && !t.creditCardId && t.dueDate < today
+  ).length;
+  if (overdueCount > 0) {
+    alerts.push({
+      id: 'overdue',
+      level: 'risk',
+      text: `${overdueCount} título(s) vencido(s) em aberto aguardando baixa.`,
+      actionTab: 'budget'
+    });
+  }
+
+  const dueSoonCount = transactions.filter(
+    (t) =>
+      t.status === 'pending' &&
+      !t.creditCardId &&
+      t.dueDate >= today &&
+      t.dueDate <= next7Days
+  ).length;
+  if (dueSoonCount > 0) {
+    alerts.push({
+      id: 'duesoon',
+      level: 'attention',
+      text: `${dueSoonCount} lançamento(s) vencem nos próximos 7 dias.`,
+      actionTab: 'transactions'
+    });
+  }
+
+  const reserveTarget = financeSettings?.emergencyReserveMonths ?? 6;
+  if (dre.despesasOperacionaisCents > 0) {
+    const coverage = totalCashCents / dre.despesasOperacionaisCents;
+    if (coverage < reserveTarget) {
+      alerts.push({
+        id: 'reserve',
+        level: coverage < 3 ? 'risk' : 'attention',
+        text: `Reserva atual cobre ${coverage.toFixed(1).replace('.', ',')} meses de despesas (meta: ${reserveTarget} meses).`,
+        actionTab: 'metrics'
+      });
+    }
+  }
+
+  const catMap = new Map(categories.map((c) => [c.id, c]));
+  for (const b of budgets.filter((item) => item.month === currentMonth)) {
+    const cat = catMap.get(b.categoryId);
+    if (cat?.type !== 'expense' || b.targetCents <= 0) continue;
+    const spent = transactions
+      .filter(
+        (t) =>
+          t.status !== 'cancelled' &&
+          t.categoryId === b.categoryId &&
+          t.competenceDate.startsWith(currentMonth)
+      )
+      .reduce((s, t) => s + t.amountCents, 0);
+    if (spent >= b.targetCents * 0.9) {
+      alerts.push({
+        id: `budget-${b.id}`,
+        level: spent > b.targetCents ? 'risk' : 'attention',
+        text: `Orçamento de "${cat.name}" atingiu ${Math.round((spent / b.targetCents) * 100)}% do teto.`,
+        actionTab: 'budget'
+      });
+    }
+  }
+
   return (
     <div className="space-y-6">
+      {transactions.length === 0 && (
+        <div className="surface-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4 border-emerald-500/30">
+          <div>
+            <p className="text-base font-semibold text-primary-theme">
+              Seu Hermes está vazio — quer testar com dados realistas de uma PME?
+            </p>
+            <p className="text-base text-secondary-theme">
+              Carregue 6 meses de movimentações, snapshots, metas e regras OFX em 1 clique.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadDemoData()}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5"
+          >
+            <Sparkles className="w-4 h-4" />
+            Carregar Dados Demo
+          </button>
+        </div>
+      )}
+
+      {alerts.length > 0 && (
+        <div className="surface-card rounded-2xl p-4 space-y-2.5">
+          <div className="flex items-center gap-2 text-base font-semibold text-primary-theme">
+            <Bell className="w-4 h-4 text-amber-400" />
+            Central de Alertas ({alerts.length})
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {alerts.map((al) => (
+              <button
+                key={al.id}
+                type="button"
+                onClick={() => onNavigate(al.actionTab)}
+                className={`text-left rounded-xl px-3.5 py-2.5 border flex items-center gap-2.5 text-base transition-colors ${
+                  al.level === 'risk'
+                    ? 'border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/15'
+                    : 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/15'
+                }`}
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{al.text}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="surface-card rounded-2xl p-5">

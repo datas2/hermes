@@ -10,6 +10,7 @@ import type {
   CreditCard,
   FinanceSettings,
   OfxImport,
+  OfxRule,
   Partner,
   Transaction
 } from '../types/finance';
@@ -27,6 +28,7 @@ export class HermesDB extends Dexie {
   budgets!: Table<BudgetItem, string>;
   closedMonths!: Table<ClosedMonth, string>;
   financeSettings!: Table<FinanceSettings, string>;
+  ofxRules!: Table<OfxRule, string>;
 
   constructor() {
     super('hermes_finance_db');
@@ -55,6 +57,22 @@ export class HermesDB extends Dexie {
       budgets: 'id, month, categoryId, costCenterId, updatedAt',
       closedMonths: 'month, closedAt',
       financeSettings: 'id'
+    });
+    this.version(3).stores({
+      accounts: 'id, name, type, active, updatedAt',
+      creditCards: 'id, name, accountId, active, updatedAt',
+      categories: 'id, name, dreGroup, type, active, updatedAt',
+      costCenters: 'id, name, code, active, updatedAt',
+      transactions:
+        'id, type, status, competenceDate, dueDate, settledDate, accountId, destinationAccountId, creditCardId, invoiceMonth, categoryId, costCenterId, partnerId, installmentGroupId, recurrenceGroupId, ofxFitId, ofxImportId, updatedAt',
+      attachments: 'id, transactionId, createdAt',
+      ofxImports: 'id, accountId, createdAt',
+      snapshots: 'id, &month, updatedAt',
+      partners: 'id, name, role, document, active, updatedAt',
+      budgets: 'id, month, categoryId, costCenterId, updatedAt',
+      closedMonths: 'month, closedAt',
+      financeSettings: 'id',
+      ofxRules: 'id, keyword, active, updatedAt'
     });
   }
 }
@@ -252,7 +270,7 @@ interface SerializedAttachment {
 }
 
 export interface HermesBackupPayload {
-  version: 1 | 2;
+  version: 1 | 2 | 3;
   exportedAt: string;
   accounts: BankAccount[];
   creditCards: CreditCard[];
@@ -266,6 +284,7 @@ export interface HermesBackupPayload {
   budgets?: BudgetItem[];
   closedMonths?: ClosedMonth[];
   financeSettings?: FinanceSettings;
+  ofxRules?: OfxRule[];
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -301,7 +320,8 @@ export async function exportBackupJson(): Promise<string> {
     partners,
     budgets,
     closedMonths,
-    financeSettings
+    financeSettings,
+    ofxRules
   ] = await Promise.all([
     db.accounts.toArray(),
     db.creditCards.toArray(),
@@ -314,7 +334,8 @@ export async function exportBackupJson(): Promise<string> {
     db.partners.toArray(),
     db.budgets.toArray(),
     db.closedMonths.toArray(),
-    db.financeSettings.get('default')
+    db.financeSettings.get('default'),
+    db.ofxRules.toArray()
   ]);
 
   const serializedAttachments: SerializedAttachment[] = await Promise.all(
@@ -330,7 +351,7 @@ export async function exportBackupJson(): Promise<string> {
   );
 
   const payload: HermesBackupPayload = {
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     accounts,
     creditCards,
@@ -343,7 +364,8 @@ export async function exportBackupJson(): Promise<string> {
     partners,
     budgets,
     closedMonths,
-    financeSettings
+    financeSettings,
+    ofxRules
   };
 
   return JSON.stringify(payload, null, 2);
@@ -351,7 +373,11 @@ export async function exportBackupJson(): Promise<string> {
 
 export async function importBackupJson(jsonText: string): Promise<{ counts: Record<string, number> }> {
   const parsed = JSON.parse(jsonText) as HermesBackupPayload;
-  if (!parsed || (parsed.version !== 1 && parsed.version !== 2) || !Array.isArray(parsed.transactions)) {
+  if (
+    !parsed ||
+    (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3) ||
+    !Array.isArray(parsed.transactions)
+  ) {
     throw new Error('Arquivo de backup inválido ou incompatível.');
   }
 
@@ -379,7 +405,8 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       db.partners,
       db.budgets,
       db.closedMonths,
-      db.financeSettings
+      db.financeSettings,
+      db.ofxRules
     ],
     async () => {
       await Promise.all([
@@ -394,7 +421,8 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
         db.partners.clear(),
         db.budgets.clear(),
         db.closedMonths.clear(),
-        db.financeSettings.clear()
+        db.financeSettings.clear(),
+        db.ofxRules.clear()
       ]);
 
       if (parsed.accounts?.length) await db.accounts.bulkPut(parsed.accounts);
@@ -409,6 +437,7 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       if (parsed.budgets?.length) await db.budgets.bulkPut(parsed.budgets);
       if (parsed.closedMonths?.length) await db.closedMonths.bulkPut(parsed.closedMonths);
       if (parsed.financeSettings) await db.financeSettings.put(parsed.financeSettings);
+      if (parsed.ofxRules?.length) await db.ofxRules.bulkPut(parsed.ofxRules);
     }
   );
 

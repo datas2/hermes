@@ -169,3 +169,14 @@ export interface FinanceSettings {
   emergencyReserveMonths: number;
   updatedAt: string;
 }
+
+export interface OfxRule {
+  id: string;
+  keyword: string; // substring case-insensitive na descrição do OFX
+  type: 'income' | 'expense' | 'both';
+  categoryId: string;
+  partnerId?: string | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}

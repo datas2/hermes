@@ -3,14 +3,18 @@ import {
   Check,
   FileSpreadsheet,
   GitMerge,
+  Plus,
   PlusCircle,
   RefreshCw,
-  Upload
+  Trash2,
+  Upload,
+  Wand2
 } from 'lucide-react';
 import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { decodeOfxBuffer, parseOfxContent, type ParsedOfx } from '../lib/ofxParser';
 import { matchOfxTransactions, type ReconciliationCandidate } from '../lib/reconciliation';
+import { matchOfxRule } from '../lib/ofxRules';
 import { formatBRL, formatDateBR } from '../lib/format';
 import type { Transaction } from '../types/finance';
 
@@ -19,13 +23,18 @@ interface RowActionState {
   categoryId: string;
   destinationAccountId: string;
   partnerId: string;
+  matchedRuleKeyword?: string;
   resolved?: boolean;
 }
 
 export function ReconciliationPage() {
-  const { accounts, categories, transactions, ofxImports, partners, closedMonths } =
+  const { accounts, categories, transactions, ofxImports, partners, closedMonths, ofxRules } =
     useFinanceData();
   const closedSet = new Set(closedMonths.map((c) => c.month));
+  const [newRuleKeyword, setNewRuleKeyword] = useState('');
+  const [newRuleType, setNewRuleType] = useState<'income' | 'expense' | 'both'>('expense');
+  const [newRuleCategoryId, setNewRuleCategoryId] = useState('');
+  const [newRulePartnerId, setNewRulePartnerId] = useState('');
   const [selectedAccountId, setSelectedAccountId] = useState(() => accounts[0]?.id || 'acc-principal');
   const [parsedOfx, setParsedOfx] = useState<ParsedOfx | null>(null);
   const [fileName, setFileName] = useState('');
@@ -49,6 +58,7 @@ export function ReconciliationPage() {
 
     const initStates: Record<string, RowActionState> = {};
     for (const item of matched) {
+      const rule = matchOfxRule(item.ofx.description, item.ofx.amountCents, ofxRules);
       initStates[item.ofx.fitId] = {
         mode:
           item.status === 'matched_suggestion'
@@ -56,9 +66,11 @@ export function ReconciliationPage() {
             : item.status === 'duplicate'
               ? 'ignore'
               : 'create',
-        categoryId: item.ofx.amountCents > 0 ? defaultIncomeCat : defaultExpenseCat,
+        categoryId:
+          rule?.categoryId || (item.ofx.amountCents > 0 ? defaultIncomeCat : defaultExpenseCat),
         destinationAccountId: otherAcc,
-        partnerId: '',
+        partnerId: rule?.partnerId || '',
+        matchedRuleKeyword: rule?.keyword,
         resolved: item.status === 'duplicate'
       };
     }
@@ -75,6 +87,24 @@ export function ReconciliationPage() {
       ...prev,
       [fitId]: { ...prev[fitId], ...patch }
     }));
+  };
+
+  const handleAddRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const catId = newRuleCategoryId || categories[0]?.id || '';
+    if (!newRuleKeyword.trim() || !catId) return;
+    const now = new Date().toISOString();
+    await db.ofxRules.put({
+      id: crypto.randomUUID(),
+      keyword: newRuleKeyword.trim(),
+      type: newRuleType,
+      categoryId: catId,
+      partnerId: newRulePartnerId || null,
+      active: true,
+      createdAt: now,
+      updatedAt: now
+    });
+    setNewRuleKeyword('');
   };
 
   const handleApplyAll = async () => {
@@ -300,6 +330,12 @@ export function ReconciliationPage() {
                             Sem correspondência
                           </span>
                         )}
+                        {state?.matchedRuleKeyword && (
+                          <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400 text-base">
+                            <Wand2 className="w-3.5 h-3.5" />
+                            Regra: {state.matchedRuleKeyword}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         {!isDup && state && (
@@ -385,6 +421,102 @@ export function ReconciliationPage() {
           </div>
         </div>
       )}
+
+      {/* Auto-Categorization Rules */}
+      <div className="surface-card rounded-2xl p-5 space-y-4">
+        <div>
+          <h4 className="text-base font-semibold text-primary-theme flex items-center gap-2">
+            <Wand2 className="w-4 h-4 text-cyan-400" />
+            Regras Automáticas de Categorização (OFX)
+          </h4>
+          <p className="text-base text-secondary-theme mt-0.5">
+            Ao importar um OFX, descrições contendo a palavra-chave recebem categoria e parceiro
+            automaticamente.
+          </p>
+        </div>
+
+        <form onSubmit={(e) => void handleAddRule(e)} className="flex flex-wrap gap-2 text-base">
+          <input
+            type="text"
+            placeholder="Palavra-chave (ex: AWS, UBER, DAS)"
+            value={newRuleKeyword}
+            onChange={(e) => setNewRuleKeyword(e.target.value)}
+            className="flex-1 min-w-44 surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+          />
+          <select
+            value={newRuleType}
+            onChange={(e) => setNewRuleType(e.target.value as 'income' | 'expense' | 'both')}
+            className="surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+          >
+            <option value="expense">Saída</option>
+            <option value="income">Entrada</option>
+            <option value="both">Ambos</option>
+          </select>
+          <select
+            value={newRuleCategoryId || categories[0]?.id || ''}
+            onChange={(e) => setNewRuleCategoryId(e.target.value)}
+            className="surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+          >
+            {categories
+              .filter((c) => c.dreGroup !== 'transferencia')
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+          </select>
+          <select
+            value={newRulePartnerId}
+            onChange={(e) => setNewRulePartnerId(e.target.value)}
+            className="surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+          >
+            <option value="">Sem parceiro</option>
+            {partners.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1 rounded-xl bg-cyan-500 text-slate-950 font-semibold px-4 py-2"
+          >
+            <Plus className="w-4 h-4" />
+            Adicionar Regra
+          </button>
+        </form>
+
+        {ofxRules.length > 0 && (
+          <div className="space-y-1.5 text-base">
+            {ofxRules.map((r) => (
+              <div
+                key={r.id}
+                className="surface-elevated rounded-xl px-3.5 py-2 flex items-center justify-between gap-2"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono font-semibold text-cyan-400">{r.keyword}</span>
+                  <span className="text-muted-theme">→</span>
+                  <span className="text-primary-theme">
+                    {categories.find((c) => c.id === r.categoryId)?.name || 'Categoria'}
+                  </span>
+                  {r.partnerId && (
+                    <span className="text-secondary-theme">
+                      ({partners.find((p) => p.id === r.partnerId)?.name})
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void db.ofxRules.delete(r.id)}
+                  className="p-1 rounded-lg text-secondary-theme hover:text-rose-400"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Import History */}
       <div className="surface-card rounded-2xl p-5">

@@ -13,6 +13,7 @@ import { AccountsPage } from './pages/AccountsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { PartnersPage } from './pages/PartnersPage';
 import { BudgetPage } from './pages/BudgetPage';
+import { SimulatorPage } from './pages/SimulatorPage';
 
 function HermesShell() {
   const { user, loading } = useAuth();
@@ -42,6 +43,7 @@ function HermesShell() {
       {activeTab === 'cashflow' && <CashFlowPage />}
       {activeTab === 'reconciliation' && <ReconciliationPage />}
       {activeTab === 'metrics' && <MetricsPage />}
+      {activeTab === 'simulator' && <SimulatorPage />}
       {activeTab === 'budget' && <BudgetPage />}
       {activeTab === 'partners' && <PartnersPage />}
       {activeTab === 'accounts' && <AccountsPage />}

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Download, FolderTree, Lock, Plus, ShieldCheck, Tags, Unlock, Upload } from 'lucide-react';
+import { Download, FolderTree, Lock, Plus, ShieldCheck, Sparkles, Tags, Unlock, Upload } from 'lucide-react';
 import { db, exportBackupJson, importBackupJson } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { useAuth } from '../contexts/AuthContext';
+import { loadDemoData } from '../lib/demoSeed';
 import { currentMonthISO, formatDateBR, formatMonthBR } from '../lib/format';
 import type { DreGroup } from '../types/finance';
 
@@ -150,6 +151,18 @@ export function SettingsPage() {
             Restaurar Backup (.json)
             <input type="file" accept=".json" onChange={(e) => void handleImport(e)} className="hidden" />
           </label>
+
+          <button
+            type="button"
+            onClick={async () => {
+              await loadDemoData();
+              setStatusMessage('Dados de demonstração carregados com sucesso (6 meses).');
+            }}
+            className="inline-flex items-center gap-2 rounded-xl surface-elevated hover:border-amber-500/40 text-amber-400 font-semibold text-base px-4 py-2.5"
+          >
+            <Sparkles className="w-4 h-4" />
+            Carregar Dados Demo
+          </button>
         </div>
 
         {statusMessage && (
