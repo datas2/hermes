@@ -1,0 +1,363 @@
+import Dexie, { type Table } from 'dexie';
+import type {
+  Attachment,
+  BalanceSheetSnapshot,
+  BankAccount,
+  Category,
+  CostCenter,
+  CreditCard,
+  OfxImport,
+  Transaction
+} from '../types/finance';
+
+export class HermesDB extends Dexie {
+  accounts!: Table<BankAccount, string>;
+  creditCards!: Table<CreditCard, string>;
+  categories!: Table<Category, string>;
+  costCenters!: Table<CostCenter, string>;
+  transactions!: Table<Transaction, string>;
+  attachments!: Table<Attachment, string>;
+  ofxImports!: Table<OfxImport, string>;
+  snapshots!: Table<BalanceSheetSnapshot, string>;
+
+  constructor() {
+    super('hermes_finance_db');
+    this.version(1).stores({
+      accounts: 'id, name, type, active, updatedAt',
+      creditCards: 'id, name, accountId, active, updatedAt',
+      categories: 'id, name, dreGroup, type, active, updatedAt',
+      costCenters: 'id, name, code, active, updatedAt',
+      transactions:
+        'id, type, status, competenceDate, dueDate, settledDate, accountId, destinationAccountId, creditCardId, invoiceMonth, categoryId, costCenterId, installmentGroupId, recurrenceGroupId, ofxFitId, ofxImportId, updatedAt',
+      attachments: 'id, transactionId, createdAt',
+      ofxImports: 'id, accountId, createdAt',
+      snapshots: 'id, &month, updatedAt'
+    });
+  }
+}
+
+export const db = new HermesDB();
+
+let seedPromise: Promise<void> | null = null;
+
+export async function ensureDefaultSeed(): Promise<void> {
+  if (seedPromise) return seedPromise;
+  seedPromise = (async () => {
+    const categoryCount = await db.categories.count();
+    const now = new Date().toISOString();
+
+    if (categoryCount === 0) {
+      const defaultCategories: Category[] = [
+        {
+          id: 'cat-vendas-servicos',
+          name: 'Venda de Produtos / Serviços',
+          dreGroup: 'receita_bruta',
+          type: 'income',
+          color: '#10b981',
+          active: true,
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'cat-recorrencia-mensal',
+          name: 'Receita Recorrente / Contratos',
+          dreGroup: 'receita_bruta',
+          type: 'income',
+          color: '#059669',
+          active: true,
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'cat-impostos-vendas',
+          name: 'Impostos sobre Faturamento (DAS/ISS/PIS/COFINS)',
+          dreGroup: 'deducoes_impostos',
+          type: 'expense',
+          color: '#f59e0b',
+          active: true,
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'cat-cmv-fornecedores',
+          name: 'CMV / Fornecedores / Insumos',
+          dreGroup: 'custos_variaveis',
+          type: 'expense',
+          color: '#f97316',
+          active: true,
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'cat-comissoes-taxas',
+          name: 'Comissões & Taxas de Gateway',
+          dreGroup: 'custos_variaveis',
+          type: 'expense',
+          color: '#fb923c',
+          active: true,
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'cat-folha-prolabore',
+          name: 'Folha, Encargos & Pró-labore',
+          dreGroup: 'despesas_operacionais',
+          type: 'expense',
+          color: '#ef4444',
+          active: true,
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'cat-infra-software',
+          name: 'Software, Cloud & Ferramentas',
+          dreGroup: 'despesas_operacionais',
+          type: 'expense',
+          color: '#ec4899',
+          active: true,
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'cat-marketing-vendas',
+          name: 'Marketing & Aquisição',
+          dreGroup: 'despesas_operacionais',
+          type: 'expense',
+          color: '#8b5cf6',
+          active: true,
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'cat-aluguel-adm',
+          name: 'Aluguel, Energia & Administrativo',
+          dreGroup: 'despesas_operacionais',
+          type: 'expense',
+          color: '#6366f1',
+          active: true,
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'cat-receitas-financeiras',
+          name: 'Rendimentos & Juros Recebidos',
+          dreGroup: 'resultado_financeiro',
+          type: 'income',
+          color: '#06b6d4',
+          active: true,
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'cat-despesas-financeiras',
+          name: 'Juros, Tarifas Bancárias & IOF',
+          dreGroup: 'resultado_financeiro',
+          type: 'expense',
+          color: '#64748b',
+          active: true,
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'cat-distribuicao-lucros',
+          name: 'Distribuição de Lucros / Dividendos',
+          dreGroup: 'investimentos_distribuicao',
+          type: 'expense',
+          color: '#14b8a6',
+          active: true,
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'cat-capex-investimentos',
+          name: 'Investimentos / Equipamentos (CAPEX)',
+          dreGroup: 'investimentos_distribuicao',
+          type: 'expense',
+          color: '#0ea5e9',
+          active: true,
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'cat-transferencia',
+          name: 'Transferência entre Contas',
+          dreGroup: 'transferencia',
+          type: 'both',
+          color: '#94a3b8',
+          active: true,
+          createdAt: now,
+          updatedAt: now
+        }
+      ];
+      await db.categories.bulkPut(defaultCategories);
+    }
+
+    const ccCount = await db.costCenters.count();
+    if (ccCount === 0) {
+      await db.costCenters.bulkPut([
+        { id: 'cc-geral', name: 'Geral / Corporativo', code: '001', active: true, createdAt: now, updatedAt: now },
+        { id: 'cc-comercial', name: 'Comercial & Vendas', code: '002', active: true, createdAt: now, updatedAt: now },
+        { id: 'cc-operacoes', name: 'Operações & Entrega', code: '003', active: true, createdAt: now, updatedAt: now }
+      ]);
+    }
+
+    const accCount = await db.accounts.count();
+    if (accCount === 0) {
+      await db.accounts.put({
+        id: 'acc-principal',
+        name: 'Conta Principal',
+        bankName: 'Banco Principal',
+        type: 'checking',
+        initialBalanceCents: 0,
+        active: true,
+        createdAt: now,
+        updatedAt: now
+      });
+    }
+  })();
+  return seedPromise;
+}
+
+interface SerializedAttachment {
+  id: string;
+  transactionId: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  dataBase64: string;
+  createdAt: string;
+}
+
+export interface HermesBackupPayload {
+  version: 1;
+  exportedAt: string;
+  accounts: BankAccount[];
+  creditCards: CreditCard[];
+  categories: Category[];
+  costCenters: CostCenter[];
+  transactions: Transaction[];
+  attachments: SerializedAttachment[];
+  ofxImports: OfxImport[];
+  snapshots: BalanceSheetSnapshot[];
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+function dataUrlToBlob(dataUrl: string, mimeType: string): Blob {
+  const parts = dataUrl.split(',');
+  const base64 = parts.length > 1 ? parts[1] : parts[0];
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType });
+}
+
+export async function exportBackupJson(): Promise<string> {
+  const [accounts, creditCards, categories, costCenters, transactions, attachments, ofxImports, snapshots] =
+    await Promise.all([
+      db.accounts.toArray(),
+      db.creditCards.toArray(),
+      db.categories.toArray(),
+      db.costCenters.toArray(),
+      db.transactions.toArray(),
+      db.attachments.toArray(),
+      db.ofxImports.toArray(),
+      db.snapshots.toArray()
+    ]);
+
+  const serializedAttachments: SerializedAttachment[] = await Promise.all(
+    attachments.map(async (att) => ({
+      id: att.id,
+      transactionId: att.transactionId,
+      fileName: att.fileName,
+      mimeType: att.mimeType,
+      size: att.size,
+      dataBase64: await blobToBase64(att.blob),
+      createdAt: att.createdAt
+    }))
+  );
+
+  const payload: HermesBackupPayload = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    accounts,
+    creditCards,
+    categories,
+    costCenters,
+    transactions,
+    attachments: serializedAttachments,
+    ofxImports,
+    snapshots
+  };
+
+  return JSON.stringify(payload, null, 2);
+}
+
+export async function importBackupJson(jsonText: string): Promise<{ counts: Record<string, number> }> {
+  const parsed = JSON.parse(jsonText) as HermesBackupPayload;
+  if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.transactions)) {
+    throw new Error('Arquivo de backup inválido ou incompatível.');
+  }
+
+  const restoredAttachments: Attachment[] = (parsed.attachments || []).map((att) => ({
+    id: att.id,
+    transactionId: att.transactionId,
+    fileName: att.fileName,
+    mimeType: att.mimeType,
+    size: att.size,
+    blob: dataUrlToBlob(att.dataBase64, att.mimeType),
+    createdAt: att.createdAt
+  }));
+
+  await db.transaction(
+    'rw',
+    [
+      db.accounts,
+      db.creditCards,
+      db.categories,
+      db.costCenters,
+      db.transactions,
+      db.attachments,
+      db.ofxImports,
+      db.snapshots
+    ],
+    async () => {
+      await Promise.all([
+        db.accounts.clear(),
+        db.creditCards.clear(),
+        db.categories.clear(),
+        db.costCenters.clear(),
+        db.transactions.clear(),
+        db.attachments.clear(),
+        db.ofxImports.clear(),
+        db.snapshots.clear()
+      ]);
+
+      if (parsed.accounts?.length) await db.accounts.bulkPut(parsed.accounts);
+      if (parsed.creditCards?.length) await db.creditCards.bulkPut(parsed.creditCards);
+      if (parsed.categories?.length) await db.categories.bulkPut(parsed.categories);
+      if (parsed.costCenters?.length) await db.costCenters.bulkPut(parsed.costCenters);
+      if (parsed.transactions?.length) await db.transactions.bulkPut(parsed.transactions);
+      if (restoredAttachments.length) await db.attachments.bulkPut(restoredAttachments);
+      if (parsed.ofxImports?.length) await db.ofxImports.bulkPut(parsed.ofxImports);
+      if (parsed.snapshots?.length) await db.snapshots.bulkPut(parsed.snapshots);
+    }
+  );
+
+  return {
+    counts: {
+      accounts: parsed.accounts?.length || 0,
+      transactions: parsed.transactions?.length || 0,
+      snapshots: parsed.snapshots?.length || 0
+    }
+  };
+}

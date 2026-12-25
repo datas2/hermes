@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Node.js / Vite / TypeScript
+node_modules/
+dist/
+dist-server/
+*.tsbuildinfo
+.DS_Store
