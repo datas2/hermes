@@ -5,6 +5,7 @@ import {
   Download,
   Lock,
   Paperclip,
+  Pencil,
   Plus,
   Repeat,
   Search,
@@ -41,6 +42,7 @@ export function TransactionsPage() {
   const [search, setSearch] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingTxId, setEditingTxId] = useState<string | null>(null);
   const [attachmentModalTx, setAttachmentModalTx] = useState<Transaction | null>(null);
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [csvRows, setCsvRows] = useState<CsvImportRow[]>([]);
@@ -95,6 +97,7 @@ export function TransactionsPage() {
   }, [transactions, monthFilter, typeFilter, statusFilter, search, catMap]);
 
   const openNewModal = () => {
+    setEditingTxId(null);
     setTxType('expense');
     setDescription('');
     setAmountInput('');
@@ -111,6 +114,32 @@ export function TransactionsPage() {
     setRecurrence('none');
     setRecurrenceCount(12);
     setNotes('');
+    setPendingFiles([]);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (tx: Transaction) => {
+    const m = (tx.settledDate || tx.dueDate).slice(0, 7);
+    if (closedSet.has(m)) {
+      setLockError(`O mês ${m} está fechado e não permite edição.`);
+      return;
+    }
+    setEditingTxId(tx.id);
+    setTxType(tx.type);
+    setDescription(tx.description);
+    setAmountInput((tx.amountCents / 100).toFixed(2).replace('.', ','));
+    setCompetenceDate(tx.competenceDate);
+    setDueDate(tx.dueDate);
+    setSettled(tx.status === 'settled');
+    setAccountId(tx.accountId);
+    setDestinationAccountId(tx.destinationAccountId || '');
+    setCreditCardId(tx.creditCardId || '');
+    setCategoryId(tx.categoryId);
+    setCostCenterId(tx.costCenterId || '');
+    setPartnerId(tx.partnerId || '');
+    setInstallments(1);
+    setRecurrence('none');
+    setNotes(tx.notes || '');
     setPendingFiles([]);
     setModalOpen(true);
   };
@@ -144,6 +173,30 @@ export function TransactionsPage() {
       txType === 'transfer'
         ? categories.find((c) => c.dreGroup === 'transferencia')?.id || categories[0]?.id || ''
         : categoryId;
+
+    if (editingTxId) {
+      const isSettled = settled && !creditCardId;
+      await db.transactions.update(editingTxId, {
+        type: txType,
+        status: isSettled ? 'settled' : 'pending',
+        description: description.trim(),
+        amountCents: totalCents,
+        competenceDate,
+        dueDate,
+        settledDate: isSettled ? dueDate : null,
+        accountId: chosenAccountId,
+        destinationAccountId: txType === 'transfer' ? destinationAccountId : null,
+        creditCardId: creditCardId || null,
+        invoiceMonth: creditCardId ? computeInvoiceMonth(dueDate, creditCardId) : null,
+        categoryId: chosenCategoryId,
+        costCenterId: costCenterId || null,
+        partnerId: partnerId || null,
+        notes: notes.trim() || undefined,
+        updatedAt: now
+      });
+      setModalOpen(false);
+      return;
+    }
 
     const toInsert: Transaction[] = [];
 
@@ -585,6 +638,14 @@ export function TransactionsPage() {
                           )}
                           <button
                             type="button"
+                            onClick={() => openEditModal(tx)}
+                            title="Editar"
+                            className="p-1.5 rounded-lg text-secondary-theme hover:text-cyan-400 hover:bg-cyan-500/10"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => void handleDelete(tx)}
                             title="Excluir"
                             className="p-1.5 rounded-lg text-secondary-theme hover:text-rose-400 hover:bg-rose-500/10"
@@ -602,11 +663,11 @@ export function TransactionsPage() {
         </div>
       </div>
 
-      {/* New Transaction Modal */}
+      {/* New / Edit Transaction Modal */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title="Novo Lançamento"
+        title={editingTxId ? 'Editar Lançamento' : 'Novo Lançamento'}
         subtitle="Suporta regime de caixa/competência, parcelamento, recorrência e anexos."
       >
         <form onSubmit={(e) => void handleSave(e)} className="space-y-4 text-base">
@@ -791,7 +852,7 @@ export function TransactionsPage() {
               />
             </div>
 
-            {txType !== 'transfer' && (
+            {txType !== 'transfer' && !editingTxId && (
               <>
                 <div>
                   <label className="block text-secondary-theme mb-1">Parcelas</label>

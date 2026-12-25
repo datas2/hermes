@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CreditCard as CardIcon, Landmark, Plus, CheckCircle2 } from 'lucide-react';
+import { CreditCard as CardIcon, Landmark, Pencil, Plus, CheckCircle2 } from 'lucide-react';
 import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { computeAccountBalanceCents } from '../lib/cashflow';
@@ -10,6 +10,7 @@ import type { AccountType } from '../types/finance';
 export function AccountsPage() {
   const { accounts, creditCards, transactions, categories } = useFinanceData();
   const [accModalOpen, setAccModalOpen] = useState(false);
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
   const [cardModalOpen, setCardModalOpen] = useState(false);
   const [invoiceMonth, setInvoiceMonth] = useState(currentMonthISO());
 
@@ -31,16 +32,27 @@ export function AccountsPage() {
     e.preventDefault();
     if (!accName.trim()) return;
     const now = new Date().toISOString();
-    await db.accounts.put({
-      id: crypto.randomUUID(),
-      name: accName.trim(),
-      bankName: bankName.trim() || accName.trim(),
-      type: accType,
-      initialBalanceCents: parseBRLInput(initialBalance),
-      active: true,
-      createdAt: now,
-      updatedAt: now
-    });
+    if (editingAccountId) {
+      await db.accounts.update(editingAccountId, {
+        name: accName.trim(),
+        bankName: bankName.trim() || accName.trim(),
+        type: accType,
+        initialBalanceCents: parseBRLInput(initialBalance),
+        updatedAt: now
+      });
+    } else {
+      await db.accounts.put({
+        id: crypto.randomUUID(),
+        name: accName.trim(),
+        bankName: bankName.trim() || accName.trim(),
+        type: accType,
+        initialBalanceCents: parseBRLInput(initialBalance),
+        active: true,
+        createdAt: now,
+        updatedAt: now
+      });
+    }
+    setEditingAccountId(null);
     setAccName('');
     setBankName('');
     setInitialBalance('0,00');
@@ -113,7 +125,14 @@ export function AccountsPage() {
           </h3>
           <button
             type="button"
-            onClick={() => setAccModalOpen(true)}
+            onClick={() => {
+              setEditingAccountId(null);
+              setAccName('');
+              setBankName('');
+              setAccType('checking');
+              setInitialBalance('0,00');
+              setAccModalOpen(true);
+            }}
             className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-3.5 py-2"
           >
             <Plus className="w-4 h-4" />
@@ -128,15 +147,32 @@ export function AccountsPage() {
               <div key={acc.id} className="surface-card rounded-2xl p-5">
                 <div className="flex items-center justify-between">
                   <span className="text-base font-medium text-secondary-theme">{acc.bankName}</span>
-                  <span className="text-base uppercase px-2 py-0.5 rounded-full surface-elevated text-muted-theme">
-                    {acc.type === 'checking'
-                      ? 'Corrente'
-                      : acc.type === 'savings'
-                        ? 'Poupança'
-                        : acc.type === 'cash'
-                          ? 'Caixa'
-                          : 'Investimento'}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-base uppercase px-2 py-0.5 rounded-full surface-elevated text-muted-theme">
+                      {acc.type === 'checking'
+                        ? 'Corrente'
+                        : acc.type === 'savings'
+                          ? 'Poupança'
+                          : acc.type === 'cash'
+                            ? 'Caixa'
+                            : 'Investimento'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingAccountId(acc.id);
+                        setAccName(acc.name);
+                        setBankName(acc.bankName);
+                        setAccType(acc.type);
+                        setInitialBalance((acc.initialBalanceCents / 100).toFixed(2).replace('.', ','));
+                        setAccModalOpen(true);
+                      }}
+                      className="p-1 rounded-lg text-secondary-theme hover:text-cyan-400"
+                      title="Editar conta"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
                 <p className="text-base font-semibold text-primary-theme mt-1">{acc.name}</p>
                 <p
@@ -245,8 +281,12 @@ export function AccountsPage() {
         )}
       </div>
 
-      {/* New Account Modal */}
-      <Modal open={accModalOpen} onClose={() => setAccModalOpen(false)} title="Nova Conta Bancária">
+      {/* New / Edit Account Modal */}
+      <Modal
+        open={accModalOpen}
+        onClose={() => setAccModalOpen(false)}
+        title={editingAccountId ? 'Editar Conta Bancária' : 'Nova Conta Bancária'}
+      >
         <form onSubmit={(e) => void handleSaveAccount(e)} className="space-y-4 text-base">
           <div>
             <label className="block text-secondary-theme mb-1">Nome da Conta</label>

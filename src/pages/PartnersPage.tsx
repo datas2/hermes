@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Building2, Plus, Search, Trash2, Users } from 'lucide-react';
+import { Building2, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
 import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { computePartnerConcentration } from '../lib/mpmeAnalytics';
@@ -13,6 +13,7 @@ export function PartnersPage() {
   const [roleFilter, setRoleFilter] = useState<'all' | PartnerRole>('all');
   const [selectedMonth, setSelectedMonth] = useState(currentMonthISO());
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingPartnerId, setEditingPartnerId] = useState<string | null>(null);
 
   // Form
   const [name, setName] = useState('');
@@ -51,17 +52,29 @@ export function PartnersPage() {
     e.preventDefault();
     if (!name.trim()) return;
     const now = new Date().toISOString();
-    await db.partners.put({
-      id: crypto.randomUUID(),
-      name: name.trim(),
-      role,
-      document: document.trim() || undefined,
-      email: email.trim() || undefined,
-      phone: phone.trim() || undefined,
-      active: true,
-      createdAt: now,
-      updatedAt: now
-    });
+    if (editingPartnerId) {
+      await db.partners.update(editingPartnerId, {
+        name: name.trim(),
+        role,
+        document: document.trim() || undefined,
+        email: email.trim() || undefined,
+        phone: phone.trim() || undefined,
+        updatedAt: now
+      });
+    } else {
+      await db.partners.put({
+        id: crypto.randomUUID(),
+        name: name.trim(),
+        role,
+        document: document.trim() || undefined,
+        email: email.trim() || undefined,
+        phone: phone.trim() || undefined,
+        active: true,
+        createdAt: now,
+        updatedAt: now
+      });
+    }
+    setEditingPartnerId(null);
     setName('');
     setDocument('');
     setEmail('');
@@ -158,7 +171,15 @@ export function PartnersPage() {
 
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={() => {
+            setEditingPartnerId(null);
+            setName('');
+            setRole('customer');
+            setDocument('');
+            setEmail('');
+            setPhone('');
+            setModalOpen(true);
+          }}
           className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5"
         >
           <Plus className="w-4 h-4" />
@@ -207,6 +228,22 @@ export function PartnersPage() {
                     <td className="py-3 px-4 text-right">
                       <button
                         type="button"
+                        onClick={() => {
+                          setEditingPartnerId(p.id);
+                          setName(p.name);
+                          setRole(p.role);
+                          setDocument(p.document || '');
+                          setEmail(p.email || '');
+                          setPhone(p.phone || '');
+                          setModalOpen(true);
+                        }}
+                        className="p-1.5 rounded-lg text-secondary-theme hover:text-cyan-400 hover:bg-cyan-500/10 mr-1"
+                        title="Editar"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void handleDelete(p.id)}
                         className="p-1.5 rounded-lg text-secondary-theme hover:text-rose-400 hover:bg-rose-500/10"
                         title="Excluir"
@@ -225,7 +262,7 @@ export function PartnersPage() {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title="Novo Parceiro (Cliente / Fornecedor)"
+        title={editingPartnerId ? 'Editar Parceiro' : 'Novo Parceiro (Cliente / Fornecedor)'}
       >
         <form onSubmit={(e) => void handleSave(e)} className="space-y-4 text-base">
           <div>
