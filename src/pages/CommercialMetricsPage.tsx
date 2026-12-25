@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Award, Clock, DollarSign, Filter, PencilLine, Repeat, Target, TrendingUp } from 'lucide-react';
+import { Award, Clock, DollarSign, Filter, HeartPulse, PencilLine, Repeat, Target, TrendingUp, Users } from 'lucide-react';
 import {
   BarChart,
   Bar,
@@ -13,12 +13,18 @@ import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { computeCommercialMetrics, STAGE_WEIGHTS } from '../lib/commercial';
 import {
+  computeCommercialHealthScore,
+  computeContractMetrics,
+  computeSellerRanking
+} from '../lib/commercialPlus';
+import {
   addMonthsISO,
   currentMonthISO,
   formatBRL,
   formatPercent,
   formatRatio,
-  parseBRLInput
+  parseBRLInput,
+  todayISO
 } from '../lib/format';
 import { Modal } from '../components/Modal';
 import type { LeadSource, LossReason } from '../types/finance';
@@ -40,8 +46,9 @@ const LOSS_LABELS: Record<LossReason, string> = {
 };
 
 export function CommercialMetricsPage() {
-  const { deals, transactions, financeSettings } = useFinanceData();
+  const { deals, transactions, financeSettings, contracts } = useFinanceData();
   const curMonth = currentMonthISO();
+  const today = todayISO();
   const [windowMonths, setWindowMonths] = useState<1 | 3 | 12>(1);
   const [targetModalOpen, setTargetModalOpen] = useState(false);
   const [targetInput, setTargetInput] = useState('');
@@ -62,6 +69,29 @@ export function CommercialMetricsPage() {
   const monthlyTargetCents = financeSettings?.monthlySalesTargetCents ?? 25_000_00;
   const periodTargetCents = monthlyTargetCents * windowMonths;
   const goalProgress = periodTargetCents > 0 ? metrics.wonInPeriodTotalCents / periodTargetCents : 0;
+
+  const contractMetrics = useMemo(
+    () => computeContractMetrics(contracts, today),
+    [contracts, today]
+  );
+  const dueFollowUpsCount = useMemo(
+    () =>
+      deals.filter(
+        (d) => !['won', 'lost'].includes(d.stage) && d.nextFollowUpDate && d.nextFollowUpDate <= today
+      ).length,
+    [deals, today]
+  );
+  const commercialHealth = useMemo(
+    () =>
+      computeCommercialHealthScore({
+        metrics,
+        dueFollowUpsCount,
+        monthlyTargetCents,
+        contractMetrics
+      }),
+    [metrics, dueFollowUpsCount, monthlyTargetCents, contractMetrics]
+  );
+  const sellerRanking = useMemo(() => computeSellerRanking(deals), [deals]);
 
   const sourceChartData = metrics.bySource.map((s) => ({
     name: SOURCE_LABELS[s.source],
@@ -116,6 +146,53 @@ export function CommercialMetricsPage() {
             <option value={3}>Últimos 3 meses</option>
             <option value={12}>Últimos 12 meses</option>
           </select>
+        </div>
+      </div>
+
+      {/* Score de Saúde Comercial (0-100) */}
+      <div className="surface-card rounded-2xl p-5 space-y-4">
+        <div className="flex items-center gap-3">
+          <div className="w-16 h-16 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 flex flex-col items-center justify-center">
+            <span className="text-2xl font-extrabold leading-none">{commercialHealth.score}</span>
+            <span className="text-base leading-none mt-0.5">/100</span>
+          </div>
+          <div>
+            <h3 className="text-lg font-bold text-primary-theme flex items-center gap-2">
+              <HeartPulse className="w-5 h-5 text-emerald-400" />
+              Saúde Comercial — {commercialHealth.classification}
+            </h3>
+            <p className="text-base text-secondary-theme">
+              Consolidado de Conversão, Pipeline, Follow-ups, LTV/CAC e Retenção
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          {commercialHealth.pillars.map((p) => (
+            <div key={p.label} className="surface-elevated rounded-xl p-3 space-y-1.5">
+              <div className="flex items-center justify-between text-base">
+                <span className="font-medium text-primary-theme truncate">{p.label}</span>
+                <span className="font-semibold text-muted-theme">
+                  {p.available ? p.score : '—'}
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${
+                    !p.available
+                      ? 'bg-slate-700'
+                      : p.score >= 75
+                        ? 'bg-emerald-500'
+                        : p.score >= 50
+                          ? 'bg-amber-500'
+                          : 'bg-rose-500'
+                  }`}
+                  style={{ width: `${p.available ? p.score : 0}%` }}
+                />
+              </div>
+              <p className="text-base text-secondary-theme truncate">{p.summary}</p>
+            </div>
+          ))}
         </div>
       </div>
 
@@ -255,6 +332,31 @@ export function CommercialMetricsPage() {
             );
           })}
         </div>
+      </div>
+
+      {/* Ranking de Vendedores & Comissões */}
+      <div className="surface-card rounded-2xl p-5 space-y-3">
+        <h3 className="text-base font-semibold text-primary-theme flex items-center gap-2">
+          <Users className="w-4 h-4 text-cyan-400" />
+          Ranking de Vendedores &amp; Comissões Geradas
+        </h3>
+        {sellerRanking.length === 0 ? (
+          <p className="text-base text-muted-theme">Nenhuma venda ganha registrada ainda.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {sellerRanking.map((s) => (
+              <div key={s.ownerName} className="surface-elevated rounded-xl p-4 space-y-1">
+                <p className="font-semibold text-primary-theme">{s.ownerName}</p>
+                <p className="text-xl font-bold text-emerald-400">
+                  {formatBRL(s.wonValueCents)}
+                </p>
+                <p className="text-base text-muted-theme">
+                  {s.wonCount} venda(s) • Comissão: {formatBRL(s.commissionCents)}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Source & Loss Breakdown */}

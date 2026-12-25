@@ -7,6 +7,7 @@ import {
   BarChart3,
   Briefcase,
   Boxes,
+  FileCheck2,
   Landmark,
   LineChart,
   Settings,
@@ -36,6 +37,7 @@ export type NavTab =
   | 'budget'
   | 'crm'
   | 'catalog'
+  | 'contracts'
   | 'commercial_metrics'
   | 'partners'
   | 'accounts'
@@ -68,6 +70,7 @@ const NAV_ITEMS: Array<{
   { id: 'accounts', label: 'Contas & Cartões', icon: Landmark, roles: ['admin', 'financeiro'] },
   { id: 'crm', label: 'Funil CRM & Propostas', icon: Briefcase, roles: ['admin', 'comercial'] },
   { id: 'catalog', label: 'Catálogo & Estoque', icon: Boxes, roles: ['admin', 'comercial'] },
+  { id: 'contracts', label: 'Contratos & Churn', icon: FileCheck2, roles: ['admin', 'comercial'] },
   { id: 'commercial_metrics', label: 'Métricas Comerciais', icon: LineChart, roles: ['admin', 'comercial'] },
   { id: 'partners', label: 'Parceiros (Clientes/Forn.)', icon: Users, roles: ['admin', 'financeiro', 'comercial'] },
   { id: 'settings', label: 'Configurações', icon: Settings, roles: ['admin', 'financeiro'] }

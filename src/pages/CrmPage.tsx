@@ -5,28 +5,37 @@ import {
   CheckCircle2,
   Copy,
   FileText,
+  Flame,
+  History,
   MessageCircle,
+  MessageSquareText,
   Pencil,
   Plus,
   Printer,
   Trash2,
+  Upload,
+  UserCheck,
   XCircle
 } from 'lucide-react';
 import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
+import { useAuth } from '../contexts/AuthContext';
 import {
   buildWhatsAppProposalUrl,
   computeProposalTotals,
   computeStockDeductions,
   generateFinanceTransactionsFromDeal
 } from '../lib/commercial';
-import { formatBRL, formatDateBR, parseBRLInput, todayISO } from '../lib/format';
+import { parseLeadsCsv, renderMessageTemplate, type ParsedLeadRow } from '../lib/commercialPlus';
+import { addMonthsISO, formatBRL, formatDateBR, parseBRLInput, todayISO } from '../lib/format';
 import { Modal } from '../components/Modal';
 import type {
   CatalogItemType,
   Deal,
+  DealActivity,
   DealStage,
   LeadSource,
+  LeadTemperature,
   LossReason,
   ProposalLineItem
 } from '../types/finance';
@@ -40,7 +49,9 @@ const ACTIVE_STAGES: Array<{ id: DealStage; label: string; color: string }> = [
 ];
 
 export function CrmPage() {
-  const { deals, partners, catalogItems, accounts, categories } = useFinanceData();
+  const { user } = useAuth();
+  const { deals, partners, catalogItems, accounts, categories, dealActivities, messageTemplates } =
+    useFinanceData();
   const today = todayISO();
   const [viewMode, setViewMode] = useState<'kanban' | 'won' | 'lost'>('kanban');
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -53,6 +64,8 @@ export function CrmPage() {
   const [contactName, setContactName] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [contactEmail, setContactEmail] = useState('');
+  const [ownerName, setOwnerName] = useState('');
+  const [temperature, setTemperature] = useState<LeadTemperature>('warm');
   const [stage, setStage] = useState<DealStage>('lead');
   const [source, setSource] = useState<LeadSource>('prospeccao_ativa');
   const [items, setItems] = useState<ProposalLineItem[]>([]);
@@ -72,11 +85,23 @@ export function CrmPage() {
   const [customItemQty, setCustomItemQty] = useState(1);
   const [customItemType, setCustomItemType] = useState<CatalogItemType>('service');
 
-  // Proposal PDF Modal & Lost Modal
+  // Proposal PDF Modal, Lost Modal, Timeline Modal & CSV Leads Modal
   const [proposalDeal, setProposalDeal] = useState<Deal | null>(null);
+  const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [lostModalDeal, setLostModalDeal] = useState<Deal | null>(null);
   const [lossReason, setLossReason] = useState<LossReason>('preco');
   const [lossNotes, setLossNotes] = useState('');
+  const [timelineDeal, setTimelineDeal] = useState<Deal | null>(null);
+  const [activityChannel, setActivityChannel] = useState<DealActivity['channel']>('whatsapp');
+  const [activitySummary, setActivitySummary] = useState('');
+  const [leadsModalOpen, setLeadsModalOpen] = useState(false);
+  const [csvLeadRows, setCsvLeadRows] = useState<ParsedLeadRow[]>([]);
+  const [csvLeadErrors, setCsvLeadErrors] = useState<string[]>([]);
+  const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
+  const [editingTplId, setEditingTplId] = useState<string | null>(null);
+  const [tplName, setTplName] = useState('');
+  const [tplChannel, setTplChannel] = useState<'whatsapp' | 'email'>('whatsapp');
+  const [tplBody, setTplBody] = useState('');
 
   const partnerMap = useMemo(() => new Map(partners.map((p) => [p.id, p])), [partners]);
 
@@ -100,6 +125,8 @@ export function CrmPage() {
     setContactName('');
     setContactPhone('');
     setContactEmail('');
+    setOwnerName(user?.name || '');
+    setTemperature('warm');
     setStage('lead');
     setSource('prospeccao_ativa');
     setItems([]);
@@ -121,6 +148,8 @@ export function CrmPage() {
     setContactName(d.contactName || '');
     setContactPhone(d.contactPhone || '');
     setContactEmail(d.contactEmail || '');
+    setOwnerName(d.ownerName || '');
+    setTemperature(d.temperature || 'warm');
     setStage(d.stage);
     setSource(d.source);
     setItems(d.items);
@@ -182,6 +211,9 @@ export function CrmPage() {
       contactName: contactName.trim() || undefined,
       contactPhone: contactPhone.trim() || undefined,
       contactEmail: contactEmail.trim() || undefined,
+      ownerName: ownerName.trim() || undefined,
+      ownerEmail: user?.email,
+      temperature,
       stage,
       source,
       items,
@@ -254,22 +286,42 @@ export function CrmPage() {
     });
 
     const stockUpdates = computeStockDeductions(deal, catalogItems);
+    const totals = computeProposalTotals(deal.items, deal.discountCents);
 
-    await db.transaction('rw', [db.deals, db.transactions, db.catalogItems], async () => {
-      if (generatedTxs.length > 0 && !deal.convertedToFinanceAt) {
-        await db.transactions.bulkPut(generatedTxs);
+    await db.transaction(
+      'rw',
+      [db.deals, db.transactions, db.catalogItems, db.contracts],
+      async () => {
+        if (generatedTxs.length > 0 && !deal.convertedToFinanceAt) {
+          await db.transactions.bulkPut(generatedTxs);
+        }
+        for (const st of stockUpdates) {
+          await db.catalogItems.update(st.id, { stockQty: st.newStockQty, updatedAt: now });
+        }
+        if (totals.recurringMonthlyCents > 0 && !deal.convertedToFinanceAt) {
+          await db.contracts.put({
+            id: crypto.randomUUID(),
+            dealId: deal.id,
+            partnerId: finalPartnerId,
+            title: deal.title,
+            monthlyValueCents: totals.recurringMonthlyCents,
+            startDate: today,
+            endDate: addMonthsISO(today, Math.max(1, deal.recurringMonths || 12)),
+            adjustmentIndex: 'IPCA',
+            status: 'active',
+            createdAt: now,
+            updatedAt: now
+          });
+        }
+        await db.deals.update(deal.id, {
+          stage: 'won',
+          partnerId: finalPartnerId,
+          wonAt: today,
+          convertedToFinanceAt: deal.convertedToFinanceAt || now,
+          updatedAt: now
+        });
       }
-      for (const st of stockUpdates) {
-        await db.catalogItems.update(st.id, { stockQty: st.newStockQty, updatedAt: now });
-      }
-      await db.deals.update(deal.id, {
-        stage: 'won',
-        partnerId: finalPartnerId,
-        wonAt: today,
-        convertedToFinanceAt: deal.convertedToFinanceAt || now,
-        updatedAt: now
-      });
-    });
+    );
 
     setFeedback(
       `Venda "${deal.title}" ganha! ${generatedTxs.length} lançamento(s) gerado(s) no Contas a Receber.${
@@ -308,6 +360,89 @@ export function CrmPage() {
       .join('\n');
     await navigator.clipboard.writeText(lines);
     setFeedback('Resumo da proposta copiado para colar no email!');
+  };
+
+  const handleAddActivity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!timelineDeal || !activitySummary.trim()) return;
+    await db.dealActivities.put({
+      id: crypto.randomUUID(),
+      dealId: timelineDeal.id,
+      channel: activityChannel,
+      summary: activitySummary.trim(),
+      createdBy: user?.name || user?.email,
+      createdAt: new Date().toISOString()
+    });
+    setActivitySummary('');
+  };
+
+  const handleLeadsCsvSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const res = parseLeadsCsv(text);
+    setCsvLeadRows(res.rows);
+    setCsvLeadErrors(res.errors);
+    setLeadsModalOpen(true);
+    e.target.value = '';
+  };
+
+  const handleConfirmLeadsImport = async () => {
+    if (csvLeadRows.length === 0) return;
+    const now = new Date().toISOString();
+    await db.deals.bulkPut(
+      csvLeadRows.map((r) => ({
+        id: crypto.randomUUID(),
+        title: r.title,
+        contactName: r.contactName,
+        contactPhone: r.contactPhone,
+        contactEmail: r.contactEmail,
+        ownerName: user?.name || undefined,
+        ownerEmail: user?.email,
+        temperature: r.temperature,
+        stage: 'lead',
+        source: r.source,
+        items: [],
+        discountCents: 0,
+        paymentType: 'cash',
+        installmentsCount: 1,
+        recurringMonths: 12,
+        commissionPercent: 0,
+        nextFollowUpDate: today,
+        nextFollowUpChannel: 'whatsapp',
+        createdAt: now,
+        updatedAt: now
+      }))
+    );
+    setFeedback(`${csvLeadRows.length} lead(s) importado(s) para a coluna Lead / Prospecção!`);
+    setLeadsModalOpen(false);
+    setCsvLeadRows([]);
+  };
+
+  const handleSaveTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tplName.trim() || !tplBody.trim()) return;
+    const now = new Date().toISOString();
+    if (editingTplId) {
+      await db.messageTemplates.update(editingTplId, {
+        name: tplName.trim(),
+        channel: tplChannel,
+        body: tplBody.trim(),
+        updatedAt: now
+      });
+    } else {
+      await db.messageTemplates.put({
+        id: crypto.randomUUID(),
+        name: tplName.trim(),
+        channel: tplChannel,
+        body: tplBody.trim(),
+        createdAt: now,
+        updatedAt: now
+      });
+    }
+    setEditingTplId(null);
+    setTplName('');
+    setTplBody('');
   };
 
   return (
@@ -396,14 +531,40 @@ export function CrmPage() {
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={openNewDeal}
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5"
-        >
-          <Plus className="w-4 h-4" />
-          Nova Oportunidade / Proposta
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setEditingTplId(null);
+              setTplName('');
+              setTplChannel('whatsapp');
+              setTplBody('');
+              setTemplatesModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl surface-elevated text-amber-400 font-semibold text-base px-3.5 py-2.5"
+          >
+            <MessageSquareText className="w-4 h-4" />
+            Templates
+          </button>
+          <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl surface-elevated text-cyan-400 font-semibold text-base px-3.5 py-2.5">
+            <Upload className="w-4 h-4" />
+            Importar Leads (CSV)
+            <input
+              type="file"
+              accept=".csv,.txt"
+              onChange={(e) => void handleLeadsCsvSelect(e)}
+              className="hidden"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={openNewDeal}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5"
+          >
+            <Plus className="w-4 h-4" />
+            Nova Oportunidade / Proposta
+          </button>
+        </div>
       </div>
 
       {/* Kanban Board */}
@@ -457,6 +618,31 @@ export function CrmPage() {
                           </button>
                         </div>
 
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-base ${
+                              d.temperature === 'hot'
+                                ? 'bg-rose-500/15 text-rose-400'
+                                : d.temperature === 'cold'
+                                  ? 'bg-cyan-500/15 text-cyan-400'
+                                  : 'bg-amber-500/15 text-amber-400'
+                            }`}
+                          >
+                            <Flame className="w-3.5 h-3.5" />
+                            {d.temperature === 'hot'
+                              ? 'Quente'
+                              : d.temperature === 'cold'
+                                ? 'Frio'
+                                : 'Morno'}
+                          </span>
+                          {d.ownerName && (
+                            <span className="inline-flex items-center gap-1 text-muted-theme truncate">
+                              <UserCheck className="w-3.5 h-3.5" />
+                              {d.ownerName}
+                            </span>
+                          )}
+                        </div>
+
                         <div className="text-base font-semibold text-emerald-400">
                           {totals.oneTimeNetCents > 0 && formatBRL(totals.oneTimeNetCents)}
                           {totals.oneTimeNetCents > 0 && totals.recurringMonthlyCents > 0 && ' + '}
@@ -479,6 +665,14 @@ export function CrmPage() {
 
                         <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-theme">
                           <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setTimelineDeal(d)}
+                              title="Timeline / Histórico de Contatos"
+                              className="p-1.5 rounded-lg text-amber-400 hover:bg-amber-500/10"
+                            >
+                              <History className="w-4 h-4" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => setProposalDeal(d)}
@@ -656,6 +850,30 @@ export function CrmPage() {
                 </div>
               </>
             )}
+
+            <div>
+              <label className="block text-secondary-theme mb-1">Vendedor Responsável</label>
+              <input
+                type="text"
+                value={ownerName}
+                onChange={(e) => setOwnerName(e.target.value)}
+                placeholder="Ex: Augusto"
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+
+            <div>
+              <label className="block text-secondary-theme mb-1">Temperatura do Lead</label>
+              <select
+                value={temperature}
+                onChange={(e) => setTemperature(e.target.value as LeadTemperature)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              >
+                <option value="cold">Frio</option>
+                <option value="warm">Morno</option>
+                <option value="hot">Quente</option>
+              </select>
+            </div>
 
             <div>
               <label className="block text-secondary-theme mb-1">Próximo Follow-up</label>
@@ -919,6 +1137,46 @@ export function CrmPage() {
                 </div>
               </div>
 
+              <div className="surface-elevated rounded-xl p-4 space-y-2 no-print">
+                <label className="block text-secondary-theme font-medium">
+                  Template de Mensagem Rápida (WhatsApp / Email)
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    value={selectedTemplateId}
+                    onChange={(e) => setSelectedTemplateId(e.target.value)}
+                    className="flex-1 surface-card rounded-xl px-3 py-2 text-primary-theme"
+                  >
+                    <option value="">Mensagem padrão da proposta</option>
+                    {messageTemplates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedTemplateId && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const tpl = messageTemplates.find((t) => t.id === selectedTemplateId);
+                        if (!tpl) return;
+                        const rendered = renderMessageTemplate(tpl.body, {
+                          nome: p?.contactPerson || proposalDeal.contactName || 'tudo bem',
+                          empresa: p?.name || proposalDeal.contactName || proposalDeal.title,
+                          proposta: proposalDeal.title,
+                          valor: formatBRL(totals.grandTotalCents)
+                        });
+                        await navigator.clipboard.writeText(rendered);
+                        setFeedback('Mensagem do template copiada!');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-cyan-500/15 text-cyan-400 font-semibold"
+                    >
+                      Copiar Mensagem
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div className="flex flex-wrap justify-end gap-2 no-print">
                 <button
                   type="button"
@@ -998,6 +1256,217 @@ export function CrmPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Timeline / Deal Activities Modal */}
+      <Modal
+        open={Boolean(timelineDeal)}
+        onClose={() => setTimelineDeal(null)}
+        title="Timeline de Interações"
+        subtitle={timelineDeal?.title}
+        maxWidthClass="max-w-2xl"
+      >
+        <div className="space-y-4 text-base">
+          <form onSubmit={(e) => void handleAddActivity(e)} className="flex flex-wrap gap-2">
+            <select
+              value={activityChannel}
+              onChange={(e) => setActivityChannel(e.target.value as DealActivity['channel'])}
+              className="surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            >
+              <option value="whatsapp">WhatsApp</option>
+              <option value="ligacao">Ligação</option>
+              <option value="reuniao">Reunião</option>
+              <option value="email">Email</option>
+              <option value="nota">Nota Interna</option>
+            </select>
+            <input
+              required
+              type="text"
+              placeholder="Resumo do contato (ex: pediu retorno dia 05/01)..."
+              value={activitySummary}
+              onChange={(e) => setActivitySummary(e.target.value)}
+              className="flex-1 min-w-48 surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold"
+            >
+              Registrar
+            </button>
+          </form>
+
+          <div className="space-y-2 max-h-72 overflow-y-auto">
+            {dealActivities.filter((a) => a.dealId === timelineDeal?.id).length === 0 ? (
+              <p className="text-muted-theme py-4 text-center">
+                Nenhuma interação registrada ainda para este negócio.
+              </p>
+            ) : (
+              dealActivities
+                .filter((a) => a.dealId === timelineDeal?.id)
+                .map((act) => (
+                  <div key={act.id} className="surface-elevated rounded-xl p-3 space-y-1">
+                    <div className="flex items-center justify-between text-muted-theme">
+                      <span className="uppercase font-semibold text-cyan-400">{act.channel}</span>
+                      <span>
+                        {formatDateBR(act.createdAt)} {act.createdBy ? `• ${act.createdBy}` : ''}
+                      </span>
+                    </div>
+                    <p className="text-primary-theme">{act.summary}</p>
+                  </div>
+                ))
+            )}
+          </div>
+        </div>
+      </Modal>
+
+      {/* CSV Leads Import Modal */}
+      <Modal
+        open={leadsModalOpen}
+        onClose={() => setLeadsModalOpen(false)}
+        title="Importar Leads (CSV)"
+        subtitle={`${csvLeadRows.length} lead(s) pronto(s) para entrar no funil.`}
+      >
+        <div className="space-y-4 text-base">
+          {csvLeadErrors.length > 0 && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-amber-300">
+              {csvLeadErrors.map((err, i) => (
+                <p key={i}>{err}</p>
+              ))}
+            </div>
+          )}
+          <div className="max-h-60 overflow-y-auto surface-elevated rounded-xl p-3 space-y-1.5">
+            {csvLeadRows.slice(0, 20).map((r) => (
+              <div key={r.lineNumber} className="flex items-center justify-between gap-2">
+                <span className="text-primary-theme truncate">{r.title}</span>
+                <span className="text-muted-theme">{r.contactPhone || r.contactEmail || '—'}</span>
+              </div>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setLeadsModalOpen(false)}
+              className="px-4 py-2 rounded-xl surface-elevated text-secondary-theme"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={csvLeadRows.length === 0}
+              onClick={() => void handleConfirmLeadsImport()}
+              className="px-5 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold disabled:opacity-50"
+            >
+              Importar {csvLeadRows.length} Lead(s)
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Message Templates CRUD Modal */}
+      <Modal
+        open={templatesModalOpen}
+        onClose={() => setTemplatesModalOpen(false)}
+        title="Templates de Mensagem"
+        subtitle="Variáveis disponíveis: {{nome}}, {{empresa}}, {{proposta}}, {{valor}}"
+        maxWidthClass="max-w-2xl"
+      >
+        <div className="space-y-5 text-base">
+          <form onSubmit={(e) => void handleSaveTemplate(e)} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-secondary-theme mb-1">Nome do Template</label>
+                <input
+                  required
+                  type="text"
+                  value={tplName}
+                  onChange={(e) => setTplName(e.target.value)}
+                  placeholder="Ex: Reativação de Lead Frio"
+                  className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+              <div>
+                <label className="block text-secondary-theme mb-1">Canal</label>
+                <select
+                  value={tplChannel}
+                  onChange={(e) => setTplChannel(e.target.value as 'whatsapp' | 'email')}
+                  className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                >
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="email">Email</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Texto da Mensagem</label>
+              <textarea
+                required
+                rows={3}
+                value={tplBody}
+                onChange={(e) => setTplBody(e.target.value)}
+                placeholder="Olá {{nome}}, tudo bem? Sobre a {{proposta}} para {{empresa}}..."
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              {editingTplId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingTplId(null);
+                    setTplName('');
+                    setTplBody('');
+                  }}
+                  className="px-4 py-2 rounded-xl surface-elevated text-secondary-theme"
+                >
+                  Cancelar Edição
+                </button>
+              )}
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold"
+              >
+                {editingTplId ? 'Atualizar Template' : 'Salvar Template'}
+              </button>
+            </div>
+          </form>
+
+          <div className="space-y-2 max-h-64 overflow-y-auto border-t border-theme pt-4">
+            {messageTemplates.map((tpl) => (
+              <div key={tpl.id} className="surface-elevated rounded-xl p-3 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-primary-theme">
+                    {tpl.name}{' '}
+                    <span className="text-muted-theme font-normal">({tpl.channel})</span>
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTplId(tpl.id);
+                        setTplName(tpl.name);
+                        setTplChannel(tpl.channel);
+                        setTplBody(tpl.body);
+                      }}
+                      className="p-1 text-cyan-400"
+                      title="Editar"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void db.messageTemplates.delete(tpl.id)}
+                      className="p-1 text-rose-400"
+                      title="Excluir"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                <p className="text-secondary-theme">{tpl.body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
       </Modal>
     </div>
   );

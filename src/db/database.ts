@@ -9,8 +9,11 @@ import type {
   ClosedMonth,
   CostCenter,
   CreditCard,
+  CustomerContract,
   Deal,
+  DealActivity,
   FinanceSettings,
+  MessageTemplate,
   OfxImport,
   OfxRule,
   Partner,
@@ -33,6 +36,9 @@ export class HermesDB extends Dexie {
   ofxRules!: Table<OfxRule, string>;
   catalogItems!: Table<CatalogItem, string>;
   deals!: Table<Deal, string>;
+  dealActivities!: Table<DealActivity, string>;
+  messageTemplates!: Table<MessageTemplate, string>;
+  contracts!: Table<CustomerContract, string>;
 
   constructor() {
     super('hermes_finance_db');
@@ -95,6 +101,27 @@ export class HermesDB extends Dexie {
       ofxRules: 'id, keyword, active, updatedAt',
       catalogItems: 'id, name, type, active, updatedAt',
       deals: 'id, stage, partnerId, source, nextFollowUpDate, updatedAt'
+    });
+    this.version(5).stores({
+      accounts: 'id, name, type, active, updatedAt',
+      creditCards: 'id, name, accountId, active, updatedAt',
+      categories: 'id, name, dreGroup, type, active, updatedAt',
+      costCenters: 'id, name, code, active, updatedAt',
+      transactions:
+        'id, type, status, competenceDate, dueDate, settledDate, accountId, destinationAccountId, creditCardId, invoiceMonth, categoryId, costCenterId, partnerId, installmentGroupId, recurrenceGroupId, ofxFitId, ofxImportId, updatedAt',
+      attachments: 'id, transactionId, createdAt',
+      ofxImports: 'id, accountId, createdAt',
+      snapshots: 'id, &month, updatedAt',
+      partners: 'id, name, role, document, active, updatedAt',
+      budgets: 'id, month, categoryId, costCenterId, updatedAt',
+      closedMonths: 'month, closedAt',
+      financeSettings: 'id',
+      ofxRules: 'id, keyword, active, updatedAt',
+      catalogItems: 'id, name, type, active, updatedAt',
+      deals: 'id, stage, partnerId, source, nextFollowUpDate, ownerName, temperature, updatedAt',
+      dealActivities: 'id, dealId, createdAt',
+      messageTemplates: 'id, name, channel',
+      contracts: 'id, partnerId, status, endDate, updatedAt'
     });
   }
 }
@@ -277,6 +304,36 @@ export async function ensureDefaultSeed(): Promise<void> {
         updatedAt: now
       });
     }
+
+    const tplCount = await db.messageTemplates.count();
+    if (tplCount === 0) {
+      await db.messageTemplates.bulkPut([
+        {
+          id: 'tpl-1-contato',
+          name: '1º Contato (Prospecção)',
+          channel: 'whatsapp',
+          body: 'Olá {{nome}}, tudo bem? Aqui é da nossa equipe. Vi a {{empresa}} e gostaria de conversar 5 minutinhos sobre como podemos ajudar vocês. Podemos falar esta semana?',
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'tpl-proposta',
+          name: 'Envio de Proposta',
+          channel: 'whatsapp',
+          body: 'Olá {{nome}}! Conforme conversamos, segue a proposta *{{proposta}}* no valor de {{valor}}. Fico à disposição para ajustarmos qualquer detalhe!',
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: 'tpl-followup',
+          name: 'Follow-up Pós-Proposta',
+          channel: 'whatsapp',
+          body: 'Oi {{nome}}, passando para saber se conseguiu analisar a proposta *{{proposta}}* para a {{empresa}}. Ficou alguma dúvida que eu possa esclarecer?',
+          createdAt: now,
+          updatedAt: now
+        }
+      ]);
+    }
   })();
   return seedPromise;
 }
@@ -292,7 +349,7 @@ interface SerializedAttachment {
 }
 
 export interface HermesBackupPayload {
-  version: 1 | 2 | 3 | 4;
+  version: 1 | 2 | 3 | 4 | 5;
   exportedAt: string;
   accounts: BankAccount[];
   creditCards: CreditCard[];
@@ -309,6 +366,9 @@ export interface HermesBackupPayload {
   ofxRules?: OfxRule[];
   catalogItems?: CatalogItem[];
   deals?: Deal[];
+  dealActivities?: DealActivity[];
+  messageTemplates?: MessageTemplate[];
+  contracts?: CustomerContract[];
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -347,7 +407,10 @@ export async function exportBackupJson(): Promise<string> {
     financeSettings,
     ofxRules,
     catalogItems,
-    deals
+    deals,
+    dealActivities,
+    messageTemplates,
+    contracts
   ] = await Promise.all([
     db.accounts.toArray(),
     db.creditCards.toArray(),
@@ -363,7 +426,10 @@ export async function exportBackupJson(): Promise<string> {
     db.financeSettings.get('default'),
     db.ofxRules.toArray(),
     db.catalogItems.toArray(),
-    db.deals.toArray()
+    db.deals.toArray(),
+    db.dealActivities.toArray(),
+    db.messageTemplates.toArray(),
+    db.contracts.toArray()
   ]);
 
   const serializedAttachments: SerializedAttachment[] = await Promise.all(
@@ -379,7 +445,7 @@ export async function exportBackupJson(): Promise<string> {
   );
 
   const payload: HermesBackupPayload = {
-    version: 4,
+    version: 5,
     exportedAt: new Date().toISOString(),
     accounts,
     creditCards,
@@ -395,7 +461,10 @@ export async function exportBackupJson(): Promise<string> {
     financeSettings,
     ofxRules,
     catalogItems,
-    deals
+    deals,
+    dealActivities,
+    messageTemplates,
+    contracts
   };
 
   return JSON.stringify(payload, null, 2);
@@ -405,7 +474,7 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
   const parsed = JSON.parse(jsonText) as HermesBackupPayload;
   if (
     !parsed ||
-    ![1, 2, 3, 4].includes(parsed.version) ||
+    ![1, 2, 3, 4, 5].includes(parsed.version) ||
     !Array.isArray(parsed.transactions)
   ) {
     throw new Error('Arquivo de backup inválido ou incompatível.');
@@ -438,7 +507,10 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       db.financeSettings,
       db.ofxRules,
       db.catalogItems,
-      db.deals
+      db.deals,
+      db.dealActivities,
+      db.messageTemplates,
+      db.contracts
     ],
     async () => {
       await Promise.all([
@@ -456,7 +528,10 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
         db.financeSettings.clear(),
         db.ofxRules.clear(),
         db.catalogItems.clear(),
-        db.deals.clear()
+        db.deals.clear(),
+        db.dealActivities.clear(),
+        db.messageTemplates.clear(),
+        db.contracts.clear()
       ]);
 
       if (parsed.accounts?.length) await db.accounts.bulkPut(parsed.accounts);
@@ -474,6 +549,9 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       if (parsed.ofxRules?.length) await db.ofxRules.bulkPut(parsed.ofxRules);
       if (parsed.catalogItems?.length) await db.catalogItems.bulkPut(parsed.catalogItems);
       if (parsed.deals?.length) await db.deals.bulkPut(parsed.deals);
+      if (parsed.dealActivities?.length) await db.dealActivities.bulkPut(parsed.dealActivities);
+      if (parsed.messageTemplates?.length) await db.messageTemplates.bulkPut(parsed.messageTemplates);
+      if (parsed.contracts?.length) await db.contracts.bulkPut(parsed.contracts);
     }
   );
 

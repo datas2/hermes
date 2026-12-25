@@ -20,6 +20,13 @@ export function useFinanceData() {
   const ofxRules = useLiveQuery(() => db.ofxRules.toArray(), [], []);
   const catalogItems = useLiveQuery(() => db.catalogItems.orderBy('name').toArray(), [], []);
   const deals = useLiveQuery(() => db.deals.orderBy('updatedAt').reverse().toArray(), [], []);
+  const dealActivities = useLiveQuery(
+    () => db.dealActivities.orderBy('createdAt').reverse().toArray(),
+    [],
+    []
+  );
+  const messageTemplates = useLiveQuery(() => db.messageTemplates.toArray(), [], []);
+  const contracts = useLiveQuery(() => db.contracts.orderBy('endDate').toArray(), [], []);
 
   return {
     accounts,
@@ -35,6 +42,9 @@ export function useFinanceData() {
     financeSettings,
     ofxRules,
     catalogItems,
-    deals
+    deals,
+    dealActivities,
+    messageTemplates,
+    contracts
   };
 }

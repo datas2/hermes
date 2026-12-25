@@ -228,6 +228,8 @@ export interface ProposalLineItem {
   unitPriceCents: number;
 }
 
+export type LeadTemperature = 'cold' | 'warm' | 'hot';
+
 export interface Deal {
   id: string;
   title: string;
@@ -235,6 +237,9 @@ export interface Deal {
   contactName?: string;
   contactPhone?: string;
   contactEmail?: string;
+  ownerName?: string;
+  ownerEmail?: string;
+  temperature?: LeadTemperature;
   stage: DealStage;
   source: LeadSource;
   lossReason?: LossReason;
@@ -252,6 +257,42 @@ export interface Deal {
   convertedToFinanceAt?: string;
   wonAt?: string;
   lostAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DealActivity {
+  id: string;
+  dealId: string;
+  channel: 'whatsapp' | 'ligacao' | 'email' | 'reuniao' | 'nota';
+  summary: string;
+  createdBy?: string;
+  createdAt: string;
+}
+
+export interface MessageTemplate {
+  id: string;
+  name: string;
+  channel: 'whatsapp' | 'email';
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ContractStatus = 'active' | 'renewing' | 'cancelled';
+
+export interface CustomerContract {
+  id: string;
+  dealId?: string | null;
+  partnerId: string;
+  title: string;
+  monthlyValueCents: number;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  adjustmentIndex?: string; // IPCA, IGP-M, Fixo
+  status: ContractStatus;
+  churnReason?: string;
+  cancelledAt?: string;
   createdAt: string;
   updatedAt: string;
 }
