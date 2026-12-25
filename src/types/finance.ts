@@ -139,6 +139,7 @@ export interface Partner {
   id: string;
   name: string;
   role: PartnerRole;
+  contactPerson?: string; // Pessoa física de contato
   document?: string; // CPF/CNPJ
   email?: string;
   phone?: string;
@@ -177,6 +178,79 @@ export interface OfxRule {
   categoryId: string;
   partnerId?: string | null;
   active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CatalogItemType = 'service' | 'contract' | 'product';
+
+export interface CatalogItem {
+  id: string;
+  name: string;
+  type: CatalogItemType;
+  sku?: string;
+  priceCents: number;
+  costCents: number;
+  trackStock: boolean;
+  stockQty: number;
+  minStockQty: number;
+  description?: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DealStage =
+  | 'lead'
+  | 'contact'
+  | 'meeting'
+  | 'proposal'
+  | 'negotiation'
+  | 'won'
+  | 'lost';
+
+export type LeadSource =
+  | 'indicacao'
+  | 'trafego_pago'
+  | 'prospeccao_ativa'
+  | 'site'
+  | 'outro';
+
+export type LossReason = 'preco' | 'concorrente' | 'timing' | 'sem_resposta' | 'outro';
+
+export interface ProposalLineItem {
+  id: string;
+  catalogItemId?: string | null;
+  name: string;
+  type: CatalogItemType;
+  quantity: number;
+  unitPriceCents: number;
+}
+
+export interface Deal {
+  id: string;
+  title: string;
+  partnerId?: string | null;
+  contactName?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  stage: DealStage;
+  source: LeadSource;
+  lossReason?: LossReason;
+  lossNotes?: string;
+  items: ProposalLineItem[];
+  discountCents: number;
+  paymentType: 'cash' | 'installments' | 'recurring';
+  installmentsCount: number;
+  recurringMonths: number;
+  commissionPercent: number;
+  nextFollowUpDate?: string; // YYYY-MM-DD
+  nextFollowUpChannel?: 'whatsapp' | 'ligacao' | 'email' | 'reuniao';
+  validUntil?: string; // YYYY-MM-DD
+  notes?: string;
+  convertedToFinanceAt?: string;
+  wonAt?: string;
+  lostAt?: string;
   createdAt: string;
   updatedAt: string;
 }

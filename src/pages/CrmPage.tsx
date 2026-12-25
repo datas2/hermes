@@ -1,0 +1,1004 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Bell,
+  CheckCircle2,
+  Copy,
+  FileText,
+  MessageCircle,
+  Pencil,
+  Plus,
+  Printer,
+  Trash2,
+  XCircle
+} from 'lucide-react';
+import { db } from '../db/database';
+import { useFinanceData } from '../db/hooks';
+import {
+  buildWhatsAppProposalUrl,
+  computeProposalTotals,
+  computeStockDeductions,
+  generateFinanceTransactionsFromDeal
+} from '../lib/commercial';
+import { formatBRL, formatDateBR, parseBRLInput, todayISO } from '../lib/format';
+import { Modal } from '../components/Modal';
+import type {
+  CatalogItemType,
+  Deal,
+  DealStage,
+  LeadSource,
+  LossReason,
+  ProposalLineItem
+} from '../types/finance';
+
+const ACTIVE_STAGES: Array<{ id: DealStage; label: string; color: string }> = [
+  { id: 'lead', label: 'Lead / Prospecção', color: 'border-slate-600' },
+  { id: 'contact', label: 'Contato Feito', color: 'border-cyan-500/40' },
+  { id: 'meeting', label: 'Diagnóstico / Reunião', color: 'border-indigo-500/40' },
+  { id: 'proposal', label: 'Proposta Enviada', color: 'border-amber-500/40' },
+  { id: 'negotiation', label: 'Negociação', color: 'border-emerald-500/40' }
+];
+
+export function CrmPage() {
+  const { deals, partners, catalogItems, accounts, categories } = useFinanceData();
+  const today = todayISO();
+  const [viewMode, setViewMode] = useState<'kanban' | 'won' | 'lost'>('kanban');
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Deal form modal
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingDealId, setEditingDealId] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
+  const [partnerId, setPartnerId] = useState('');
+  const [contactName, setContactName] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [stage, setStage] = useState<DealStage>('lead');
+  const [source, setSource] = useState<LeadSource>('prospeccao_ativa');
+  const [items, setItems] = useState<ProposalLineItem[]>([]);
+  const [discountInput, setDiscountInput] = useState('0,00');
+  const [paymentType, setPaymentType] = useState<'cash' | 'installments' | 'recurring'>('cash');
+  const [installmentsCount, setInstallmentsCount] = useState(1);
+  const [recurringMonths, setRecurringMonths] = useState(12);
+  const [commissionPercent, setCommissionPercent] = useState(0);
+  const [nextFollowUpDate, setNextFollowUpDate] = useState(today);
+  const [nextFollowUpChannel, setNextFollowUpChannel] = useState<'whatsapp' | 'ligacao' | 'email' | 'reuniao'>('whatsapp');
+  const [notes, setNotes] = useState('');
+
+  // Quick line item builder
+  const [selectedCatalogId, setSelectedCatalogId] = useState('');
+  const [customItemName, setCustomItemName] = useState('');
+  const [customItemPrice, setCustomItemPrice] = useState('');
+  const [customItemQty, setCustomItemQty] = useState(1);
+  const [customItemType, setCustomItemType] = useState<CatalogItemType>('service');
+
+  // Proposal PDF Modal & Lost Modal
+  const [proposalDeal, setProposalDeal] = useState<Deal | null>(null);
+  const [lostModalDeal, setLostModalDeal] = useState<Deal | null>(null);
+  const [lossReason, setLossReason] = useState<LossReason>('preco');
+  const [lossNotes, setLossNotes] = useState('');
+
+  const partnerMap = useMemo(() => new Map(partners.map((p) => [p.id, p])), [partners]);
+
+  const dueFollowUps = useMemo(
+    () =>
+      deals
+        .filter(
+          (d) =>
+            !['won', 'lost'].includes(d.stage) &&
+            d.nextFollowUpDate &&
+            d.nextFollowUpDate <= today
+        )
+        .sort((a, b) => (a.nextFollowUpDate || '').localeCompare(b.nextFollowUpDate || '')),
+    [deals, today]
+  );
+
+  const openNewDeal = () => {
+    setEditingDealId(null);
+    setTitle('');
+    setPartnerId('');
+    setContactName('');
+    setContactPhone('');
+    setContactEmail('');
+    setStage('lead');
+    setSource('prospeccao_ativa');
+    setItems([]);
+    setDiscountInput('0,00');
+    setPaymentType('cash');
+    setInstallmentsCount(1);
+    setRecurringMonths(12);
+    setCommissionPercent(0);
+    setNextFollowUpDate(today);
+    setNextFollowUpChannel('whatsapp');
+    setNotes('');
+    setModalOpen(true);
+  };
+
+  const openEditDeal = (d: Deal) => {
+    setEditingDealId(d.id);
+    setTitle(d.title);
+    setPartnerId(d.partnerId || '');
+    setContactName(d.contactName || '');
+    setContactPhone(d.contactPhone || '');
+    setContactEmail(d.contactEmail || '');
+    setStage(d.stage);
+    setSource(d.source);
+    setItems(d.items);
+    setDiscountInput((d.discountCents / 100).toFixed(2).replace('.', ','));
+    setPaymentType(d.paymentType);
+    setInstallmentsCount(d.installmentsCount);
+    setRecurringMonths(d.recurringMonths);
+    setCommissionPercent(d.commissionPercent);
+    setNextFollowUpDate(d.nextFollowUpDate || '');
+    setNextFollowUpChannel(d.nextFollowUpChannel || 'whatsapp');
+    setNotes(d.notes || '');
+    setModalOpen(true);
+  };
+
+  const handleAddLineItem = () => {
+    if (selectedCatalogId) {
+      const cat = catalogItems.find((c) => c.id === selectedCatalogId);
+      if (!cat) return;
+      setItems((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          catalogItemId: cat.id,
+          name: cat.name,
+          type: cat.type,
+          quantity: Math.max(1, customItemQty),
+          unitPriceCents: cat.priceCents
+        }
+      ]);
+      setSelectedCatalogId('');
+      setCustomItemQty(1);
+      return;
+    }
+
+    const priceCents = parseBRLInput(customItemPrice);
+    if (!customItemName.trim() || priceCents <= 0) return;
+    setItems((prev) => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        name: customItemName.trim(),
+        type: customItemType,
+        quantity: Math.max(1, customItemQty),
+        unitPriceCents: priceCents
+      }
+    ]);
+    setCustomItemName('');
+    setCustomItemPrice('');
+    setCustomItemQty(1);
+  };
+
+  const handleSaveDeal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    const now = new Date().toISOString();
+    const payload: Omit<Deal, 'id' | 'createdAt'> = {
+      title: title.trim(),
+      partnerId: partnerId || null,
+      contactName: contactName.trim() || undefined,
+      contactPhone: contactPhone.trim() || undefined,
+      contactEmail: contactEmail.trim() || undefined,
+      stage,
+      source,
+      items,
+      discountCents: parseBRLInput(discountInput),
+      paymentType,
+      installmentsCount,
+      recurringMonths,
+      commissionPercent,
+      nextFollowUpDate: nextFollowUpDate || undefined,
+      nextFollowUpChannel,
+      notes: notes.trim() || undefined,
+      updatedAt: now
+    };
+
+    if (editingDealId) {
+      await db.deals.update(editingDealId, payload);
+    } else {
+      await db.deals.put({
+        id: crypto.randomUUID(),
+        ...payload,
+        createdAt: now
+      });
+    }
+    setModalOpen(false);
+  };
+
+  const handleMoveStage = async (deal: Deal, nextStage: DealStage) => {
+    if (nextStage === 'won') {
+      await handleMarkWon(deal);
+      return;
+    }
+    if (nextStage === 'lost') {
+      setLostModalDeal(deal);
+      setLossReason('preco');
+      setLossNotes('');
+      return;
+    }
+    await db.deals.update(deal.id, {
+      stage: nextStage,
+      updatedAt: new Date().toISOString()
+    });
+  };
+
+  const handleMarkWon = async (deal: Deal) => {
+    const now = new Date().toISOString();
+    let finalPartnerId = deal.partnerId || '';
+
+    if (!finalPartnerId) {
+      finalPartnerId = crypto.randomUUID();
+      await db.partners.put({
+        id: finalPartnerId,
+        name: deal.contactName || deal.title,
+        role: 'customer',
+        contactPerson: deal.contactName,
+        phone: deal.contactPhone,
+        email: deal.contactEmail,
+        active: true,
+        createdAt: now,
+        updatedAt: now
+      });
+    }
+
+    const accountId = accounts[0]?.id || 'acc-principal';
+    const generatedTxs = generateFinanceTransactionsFromDeal({
+      deal,
+      partnerId: finalPartnerId,
+      accountId,
+      categories,
+      wonDate: today
+    });
+
+    const stockUpdates = computeStockDeductions(deal, catalogItems);
+
+    await db.transaction('rw', [db.deals, db.transactions, db.catalogItems], async () => {
+      if (generatedTxs.length > 0 && !deal.convertedToFinanceAt) {
+        await db.transactions.bulkPut(generatedTxs);
+      }
+      for (const st of stockUpdates) {
+        await db.catalogItems.update(st.id, { stockQty: st.newStockQty, updatedAt: now });
+      }
+      await db.deals.update(deal.id, {
+        stage: 'won',
+        partnerId: finalPartnerId,
+        wonAt: today,
+        convertedToFinanceAt: deal.convertedToFinanceAt || now,
+        updatedAt: now
+      });
+    });
+
+    setFeedback(
+      `Venda "${deal.title}" ganha! ${generatedTxs.length} lançamento(s) gerado(s) no Contas a Receber.${
+        stockUpdates.length > 0 ? ` Estoque atualizado em ${stockUpdates.length} produto(s).` : ''
+      }`
+    );
+  };
+
+  const handleConfirmLost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lostModalDeal) return;
+    await db.deals.update(lostModalDeal.id, {
+      stage: 'lost',
+      lossReason,
+      lossNotes: lossNotes.trim() || undefined,
+      lostAt: today,
+      updatedAt: new Date().toISOString()
+    });
+    setLostModalDeal(null);
+  };
+
+  const handleCopyEmailSummary = async (deal: Deal) => {
+    const totals = computeProposalTotals(deal.items, deal.discountCents);
+    const lines = [
+      `Proposta Comercial: ${deal.title}`,
+      ...deal.items.map(
+        (i) => `- ${i.quantity}x ${i.name}: ${formatBRL(i.unitPriceCents * i.quantity)}`
+      ),
+      totals.discountCents > 0 ? `Desconto: -${formatBRL(totals.discountCents)}` : '',
+      totals.oneTimeNetCents > 0 ? `Total Pontual: ${formatBRL(totals.oneTimeNetCents)}` : '',
+      totals.recurringMonthlyCents > 0
+        ? `Mensalidade: ${formatBRL(totals.recurringMonthlyCents)}/mês (${deal.recurringMonths} meses)`
+        : ''
+    ]
+      .filter(Boolean)
+      .join('\n');
+    await navigator.clipboard.writeText(lines);
+    setFeedback('Resumo da proposta copiado para colar no email!');
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Follow-ups de Hoje / Atrasados */}
+      {dueFollowUps.length > 0 && (
+        <div className="surface-card rounded-2xl p-4 space-y-2.5 border-amber-500/30 no-print">
+          <div className="flex items-center gap-2 text-base font-semibold text-amber-400">
+            <Bell className="w-4 h-4" />
+            Follow-ups de Hoje / Atrasados ({dueFollowUps.length})
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {dueFollowUps.map((d) => {
+              const p = d.partnerId ? partnerMap.get(d.partnerId) : undefined;
+              return (
+                <div
+                  key={d.id}
+                  className="surface-elevated rounded-xl px-3.5 py-2 flex items-center gap-3 text-base"
+                >
+                  <div>
+                    <span className="font-semibold text-primary-theme">{d.title}</span>
+                    <span className="text-muted-theme ml-2">
+                      ({formatDateBR(d.nextFollowUpDate)} • {d.nextFollowUpChannel})
+                    </span>
+                  </div>
+                  <a
+                    href={buildWhatsAppProposalUrl(d, p)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-emerald-400 hover:underline font-medium inline-flex items-center gap-1"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    WhatsApp
+                  </a>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {feedback && (
+        <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex items-center justify-between text-base text-emerald-300 no-print">
+          <span>{feedback}</span>
+          <button type="button" onClick={() => setFeedback(null)} className="underline">
+            Fechar
+          </button>
+        </div>
+      )}
+
+      {/* Toolbar */}
+      <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 no-print">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setViewMode('kanban')}
+            className={`px-4 py-2 rounded-xl text-base font-semibold ${
+              viewMode === 'kanban'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'surface-elevated text-secondary-theme'
+            }`}
+          >
+            Funil Kanban ({deals.filter((d) => !['won', 'lost'].includes(d.stage)).length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('won')}
+            className={`px-4 py-2 rounded-xl text-base font-semibold ${
+              viewMode === 'won'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'surface-elevated text-secondary-theme'
+            }`}
+          >
+            Ganhos ({deals.filter((d) => d.stage === 'won').length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('lost')}
+            className={`px-4 py-2 rounded-xl text-base font-semibold ${
+              viewMode === 'lost'
+                ? 'bg-rose-500 text-slate-950'
+                : 'surface-elevated text-secondary-theme'
+            }`}
+          >
+            Perdidos ({deals.filter((d) => d.stage === 'lost').length})
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={openNewDeal}
+          className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5"
+        >
+          <Plus className="w-4 h-4" />
+          Nova Oportunidade / Proposta
+        </button>
+      </div>
+
+      {/* Kanban Board */}
+      {viewMode === 'kanban' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4 items-start">
+          {ACTIVE_STAGES.map((col, colIdx) => {
+            const colDeals = deals.filter((d) => d.stage === col.id);
+            const colSum = colDeals.reduce(
+              (s, d) => s + computeProposalTotals(d.items, d.discountCents).grandTotalCents,
+              0
+            );
+
+            return (
+              <div
+                key={col.id}
+                className={`surface-card rounded-2xl p-3.5 border-t-4 ${col.color} space-y-3`}
+              >
+                <div>
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-base font-bold text-primary-theme">{col.label}</h4>
+                    <span className="px-2 py-0.5 rounded-full surface-elevated text-secondary-theme text-base">
+                      {colDeals.length}
+                    </span>
+                  </div>
+                  <p className="text-base text-muted-theme">{formatBRL(colSum)}</p>
+                </div>
+
+                <div className="space-y-3">
+                  {colDeals.map((d) => {
+                    const p = d.partnerId ? partnerMap.get(d.partnerId) : undefined;
+                    const totals = computeProposalTotals(d.items, d.discountCents);
+                    const nextCol = ACTIVE_STAGES[colIdx + 1];
+
+                    return (
+                      <div key={d.id} className="surface-elevated rounded-xl p-3.5 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-primary-theme truncate">{d.title}</p>
+                            <p className="text-muted-theme truncate">
+                              {p?.name || d.contactName || 'Lead sem nome'}
+                              {p?.contactPerson ? ` • ${p.contactPerson}` : ''}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openEditDeal(d)}
+                            className="p-1 text-secondary-theme hover:text-cyan-400"
+                            title="Editar"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="text-base font-semibold text-emerald-400">
+                          {totals.oneTimeNetCents > 0 && formatBRL(totals.oneTimeNetCents)}
+                          {totals.oneTimeNetCents > 0 && totals.recurringMonthlyCents > 0 && ' + '}
+                          {totals.recurringMonthlyCents > 0 &&
+                            `${formatBRL(totals.recurringMonthlyCents)}/mês`}
+                          {totals.grandTotalCents === 0 && (
+                            <span className="text-muted-theme font-normal">Sem itens</span>
+                          )}
+                        </div>
+
+                        {d.nextFollowUpDate && (
+                          <p
+                            className={`text-base ${
+                              d.nextFollowUpDate <= today ? 'text-amber-400' : 'text-muted-theme'
+                            }`}
+                          >
+                            Follow-up: {formatDateBR(d.nextFollowUpDate)}
+                          </p>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-theme">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setProposalDeal(d)}
+                              title="Proposta PDF / WhatsApp"
+                              className="p-1.5 rounded-lg text-cyan-400 hover:bg-cyan-500/10"
+                            >
+                              <FileText className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleMoveStage(d, 'won')}
+                              title="Marcar como Ganho (Gera Financeiro)"
+                              className="p-1.5 rounded-lg text-emerald-400 hover:bg-emerald-500/10"
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleMoveStage(d, 'lost')}
+                              title="Marcar como Perdido"
+                              className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10"
+                            >
+                              <XCircle className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          {nextCol && (
+                            <button
+                              type="button"
+                              onClick={() => void handleMoveStage(d, nextCol.id)}
+                              title={`Avançar para ${nextCol.label}`}
+                              className="inline-flex items-center gap-1 text-base text-secondary-theme hover:text-primary-theme"
+                            >
+                              Avançar
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="surface-card rounded-2xl overflow-hidden">
+          <table className="w-full text-left border-collapse text-base">
+            <thead>
+              <tr className="border-b border-theme uppercase text-muted-theme">
+                <th className="py-3 px-4">Oportunidade</th>
+                <th className="py-3 px-4">Cliente</th>
+                <th className="py-3 px-4">Data</th>
+                <th className="py-3 px-4 text-right">Valor</th>
+                <th className="py-3 px-4 text-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/40">
+              {deals
+                .filter((d) => d.stage === viewMode)
+                .map((d) => {
+                  const p = d.partnerId ? partnerMap.get(d.partnerId) : undefined;
+                  const totals = computeProposalTotals(d.items, d.discountCents);
+                  return (
+                    <tr key={d.id}>
+                      <td className="py-3 px-4 font-medium text-primary-theme">{d.title}</td>
+                      <td className="py-3 px-4 text-secondary-theme">
+                        {p?.name || d.contactName || '—'}
+                      </td>
+                      <td className="py-3 px-4 text-secondary-theme">
+                        {formatDateBR(d.wonAt || d.lostAt || d.updatedAt)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-semibold text-emerald-400">
+                        {formatBRL(totals.grandTotalCents)}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setProposalDeal(d)}
+                          className="p-1.5 text-cyan-400 mr-1"
+                          title="Ver Proposta"
+                        >
+                          <FileText className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void db.deals.delete(d.id)}
+                          className="p-1.5 text-rose-400"
+                          title="Excluir"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Create / Edit Deal Modal */}
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editingDealId ? 'Editar Oportunidade / Proposta' : 'Nova Oportunidade / Proposta'}
+        maxWidthClass="max-w-3xl"
+      >
+        <form onSubmit={(e) => void handleSaveDeal(e)} className="space-y-4 text-base">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-secondary-theme mb-1">Título da Oportunidade</label>
+              <input
+                required
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Ex: Implantação Sistema + Suporte Mensal"
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+
+            <div>
+              <label className="block text-secondary-theme mb-1">Parceiro / Cliente</label>
+              <select
+                value={partnerId}
+                onChange={(e) => setPartnerId(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              >
+                <option value="">Novo lead (informar contato abaixo)</option>
+                {partners.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} {p.contactPerson ? `(${p.contactPerson})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-secondary-theme mb-1">Origem do Lead</label>
+              <select
+                value={source}
+                onChange={(e) => setSource(e.target.value as LeadSource)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              >
+                <option value="prospeccao_ativa">Prospecção Ativa</option>
+                <option value="indicacao">Indicação</option>
+                <option value="trafego_pago">Tráfego Pago</option>
+                <option value="site">Site / Orgânico</option>
+                <option value="outro">Outro</option>
+              </select>
+            </div>
+
+            {!partnerId && (
+              <>
+                <div>
+                  <label className="block text-secondary-theme mb-1">Nome do Contato</label>
+                  <input
+                    type="text"
+                    value={contactName}
+                    onChange={(e) => setContactName(e.target.value)}
+                    className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                  />
+                </div>
+                <div>
+                  <label className="block text-secondary-theme mb-1">WhatsApp / Telefone</label>
+                  <input
+                    type="text"
+                    value={contactPhone}
+                    onChange={(e) => setContactPhone(e.target.value)}
+                    placeholder="11999999999"
+                    className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                  />
+                </div>
+              </>
+            )}
+
+            <div>
+              <label className="block text-secondary-theme mb-1">Próximo Follow-up</label>
+              <input
+                type="date"
+                value={nextFollowUpDate}
+                onChange={(e) => setNextFollowUpDate(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+
+            <div>
+              <label className="block text-secondary-theme mb-1">Canal do Follow-up</label>
+              <select
+                value={nextFollowUpChannel}
+                onChange={(e) =>
+                  setNextFollowUpChannel(
+                    e.target.value as 'whatsapp' | 'ligacao' | 'email' | 'reuniao'
+                  )
+                }
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              >
+                <option value="whatsapp">WhatsApp</option>
+                <option value="ligacao">Ligação</option>
+                <option value="email">Email</option>
+                <option value="reuniao">Reunião</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Proposal Line Items */}
+          <div className="surface-elevated rounded-xl p-4 space-y-3">
+            <h4 className="font-semibold text-primary-theme">Itens da Proposta</h4>
+
+            <div className="flex flex-wrap gap-2">
+              <select
+                value={selectedCatalogId}
+                onChange={(e) => setSelectedCatalogId(e.target.value)}
+                className="flex-1 min-w-44 surface-card rounded-xl px-3 py-2 text-primary-theme"
+              >
+                <option value="">Item avulso (digitar)...</option>
+                {catalogItems.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} — {formatBRL(c.priceCents)}
+                    {c.type === 'contract' ? '/mês' : ''}
+                  </option>
+                ))}
+              </select>
+
+              {!selectedCatalogId && (
+                <>
+                  <input
+                    type="text"
+                    placeholder="Nome do item"
+                    value={customItemName}
+                    onChange={(e) => setCustomItemName(e.target.value)}
+                    className="flex-1 min-w-36 surface-card rounded-xl px-3 py-2 text-primary-theme"
+                  />
+                  <select
+                    value={customItemType}
+                    onChange={(e) => setCustomItemType(e.target.value as CatalogItemType)}
+                    className="surface-card rounded-xl px-3 py-2 text-primary-theme"
+                  >
+                    <option value="service">Serviço</option>
+                    <option value="contract">Contrato/Mês</option>
+                    <option value="product">Produto</option>
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Preço R$"
+                    value={customItemPrice}
+                    onChange={(e) => setCustomItemPrice(e.target.value)}
+                    className="w-28 surface-card rounded-xl px-3 py-2 text-primary-theme"
+                  />
+                </>
+              )}
+
+              <input
+                type="number"
+                min={1}
+                value={customItemQty}
+                onChange={(e) => setCustomItemQty(Number(e.target.value) || 1)}
+                className="w-20 surface-card rounded-xl px-3 py-2 text-primary-theme"
+              />
+
+              <button
+                type="button"
+                onClick={handleAddLineItem}
+                className="px-3.5 py-2 rounded-xl bg-cyan-500 text-slate-950 font-semibold"
+              >
+                + Item
+              </button>
+            </div>
+
+            {items.length > 0 && (
+              <div className="space-y-1.5">
+                {items.map((it) => (
+                  <div
+                    key={it.id}
+                    className="flex items-center justify-between gap-2 surface-card rounded-lg px-3 py-2"
+                  >
+                    <span className="text-primary-theme">
+                      {it.quantity}x {it.name} ({it.type === 'contract' ? 'Mensal' : 'Pontual'})
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="font-semibold text-emerald-400">
+                        {formatBRL(it.quantity * it.unitPriceCents)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setItems((prev) => prev.filter((x) => x.id !== it.id))}
+                        className="text-rose-400"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Payment & Commission */}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-secondary-theme mb-1">Desconto (R$)</label>
+              <input
+                type="text"
+                value={discountInput}
+                onChange={(e) => setDiscountInput(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Cobrança Pontual</label>
+              <select
+                value={paymentType}
+                onChange={(e) =>
+                  setPaymentType(e.target.value as 'cash' | 'installments' | 'recurring')
+                }
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              >
+                <option value="cash">À vista</option>
+                <option value="installments">Parcelado</option>
+              </select>
+            </div>
+            {paymentType === 'installments' && (
+              <div>
+                <label className="block text-secondary-theme mb-1">Parcelas</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={48}
+                  value={installmentsCount}
+                  onChange={(e) => setInstallmentsCount(Number(e.target.value) || 1)}
+                  className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+            )}
+            <div>
+              <label className="block text-secondary-theme mb-1">Meses Contrato</label>
+              <input
+                type="number"
+                min={1}
+                max={60}
+                value={recurringMonths}
+                onChange={(e) => setRecurringMonths(Number(e.target.value) || 12)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Comissão (%)</label>
+              <input
+                type="number"
+                min={0}
+                max={50}
+                step={0.5}
+                value={commissionPercent}
+                onChange={(e) => setCommissionPercent(Number(e.target.value) || 0)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="px-4 py-2 rounded-xl surface-elevated text-secondary-theme"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold"
+            >
+              Salvar Oportunidade
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Proposal PDF / WhatsApp Modal */}
+      <Modal
+        open={Boolean(proposalDeal)}
+        onClose={() => setProposalDeal(null)}
+        title="Proposta Comercial"
+        maxWidthClass="max-w-2xl"
+      >
+        {proposalDeal && (() => {
+          const p = proposalDeal.partnerId ? partnerMap.get(proposalDeal.partnerId) : undefined;
+          const totals = computeProposalTotals(proposalDeal.items, proposalDeal.discountCents);
+          return (
+            <div className="space-y-5 text-base">
+              <div className="surface-elevated rounded-xl p-5 space-y-4">
+                <div className="flex items-start justify-between border-b border-theme pb-3">
+                  <div>
+                    <h4 className="text-lg font-bold text-primary-theme">{proposalDeal.title}</h4>
+                    <p className="text-secondary-theme">
+                      Cliente: {p?.name || proposalDeal.contactName || '—'}
+                      {p?.contactPerson ? ` (A/C: ${p.contactPerson})` : ''}
+                    </p>
+                  </div>
+                  <span className="text-muted-theme">Emissão: {formatDateBR(today)}</span>
+                </div>
+
+                <div className="space-y-2">
+                  {proposalDeal.items.map((it) => (
+                    <div key={it.id} className="flex justify-between border-b border-theme/50 pb-1.5">
+                      <span>
+                        {it.quantity}x {it.name}{' '}
+                        <span className="text-muted-theme">
+                          ({it.type === 'contract' ? 'Mensal' : 'Pontual'})
+                        </span>
+                      </span>
+                      <span className="font-semibold">
+                        {formatBRL(it.quantity * it.unitPriceCents)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-1 text-right pt-2">
+                  {totals.discountCents > 0 && (
+                    <p className="text-rose-400">Desconto: -{formatBRL(totals.discountCents)}</p>
+                  )}
+                  {totals.oneTimeNetCents > 0 && (
+                    <p className="text-lg font-bold text-emerald-400">
+                      Total Pontual: {formatBRL(totals.oneTimeNetCents)}{' '}
+                      {proposalDeal.paymentType === 'installments'
+                        ? `(${proposalDeal.installmentsCount}x)`
+                        : '(À vista)'}
+                    </p>
+                  )}
+                  {totals.recurringMonthlyCents > 0 && (
+                    <p className="text-lg font-bold text-cyan-400">
+                      Mensalidade: {formatBRL(totals.recurringMonthlyCents)}/mês (
+                      {proposalDeal.recurringMonths} meses)
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2 no-print">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyEmailSummary(proposalDeal)}
+                  className="inline-flex items-center gap-1.5 rounded-xl surface-elevated text-primary-theme px-4 py-2 font-semibold"
+                >
+                  <Copy className="w-4 h-4" />
+                  Copiar p/ Email
+                </button>
+                <a
+                  href={buildWhatsAppProposalUrl(proposalDeal, p)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 text-slate-950 px-4 py-2 font-semibold"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Enviar WhatsApp
+                </a>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 text-slate-950 px-4 py-2 font-semibold"
+                >
+                  <Printer className="w-4 h-4" />
+                  Gerar PDF
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      {/* Lost Reason Modal */}
+      <Modal
+        open={Boolean(lostModalDeal)}
+        onClose={() => setLostModalDeal(null)}
+        title="Registrar Motivo da Perda"
+        subtitle={lostModalDeal?.title}
+      >
+        <form onSubmit={(e) => void handleConfirmLost(e)} className="space-y-4 text-base">
+          <div>
+            <label className="block text-secondary-theme mb-1">Motivo Principal</label>
+            <select
+              value={lossReason}
+              onChange={(e) => setLossReason(e.target.value as LossReason)}
+              className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            >
+              <option value="preco">Preço Alto</option>
+              <option value="concorrente">Fechou com Concorrente</option>
+              <option value="timing">Sem Orçamento / Timing</option>
+              <option value="sem_resposta">Sumiu / Sem Resposta</option>
+              <option value="outro">Outro</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-secondary-theme mb-1">Observações (opcional)</label>
+            <input
+              type="text"
+              value={lossNotes}
+              onChange={(e) => setLossNotes(e.target.value)}
+              className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setLostModalDeal(null)}
+              className="px-4 py-2 rounded-xl surface-elevated text-secondary-theme"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-xl bg-rose-500 text-slate-950 font-semibold"
+            >
+              Confirmar Perda
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

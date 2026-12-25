@@ -18,6 +18,7 @@ export function PartnersPage() {
   // Form
   const [name, setName] = useState('');
   const [role, setRole] = useState<PartnerRole>('customer');
+  const [contactPerson, setContactPerson] = useState('');
   const [document, setDocument] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -56,6 +57,7 @@ export function PartnersPage() {
       await db.partners.update(editingPartnerId, {
         name: name.trim(),
         role,
+        contactPerson: contactPerson.trim() || undefined,
         document: document.trim() || undefined,
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
@@ -66,6 +68,7 @@ export function PartnersPage() {
         id: crypto.randomUUID(),
         name: name.trim(),
         role,
+        contactPerson: contactPerson.trim() || undefined,
         document: document.trim() || undefined,
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
@@ -76,6 +79,7 @@ export function PartnersPage() {
     }
     setEditingPartnerId(null);
     setName('');
+    setContactPerson('');
     setDocument('');
     setEmail('');
     setPhone('');
@@ -175,6 +179,7 @@ export function PartnersPage() {
             setEditingPartnerId(null);
             setName('');
             setRole('customer');
+            setContactPerson('');
             setDocument('');
             setEmail('');
             setPhone('');
@@ -193,6 +198,7 @@ export function PartnersPage() {
             <thead>
               <tr className="border-b border-theme uppercase text-muted-theme">
                 <th className="py-3 px-4">Nome / Razão Social</th>
+                <th className="py-3 px-4">Pessoa de Contato</th>
                 <th className="py-3 px-4">Papel</th>
                 <th className="py-3 px-4">CPF / CNPJ</th>
                 <th className="py-3 px-4">Contato</th>
@@ -202,7 +208,7 @@ export function PartnersPage() {
             <tbody className="divide-y divide-slate-800/40">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-secondary-theme">
+                  <td colSpan={6} className="py-10 text-center text-secondary-theme">
                     <Users className="w-8 h-8 mx-auto mb-2 text-muted-theme" />
                     Nenhum parceiro cadastrado ainda.
                   </td>
@@ -213,6 +219,9 @@ export function PartnersPage() {
                     <td className="py-3 px-4 font-medium text-primary-theme flex items-center gap-2">
                       <Building2 className="w-4 h-4 text-cyan-400 shrink-0" />
                       {p.name}
+                    </td>
+                    <td className="py-3 px-4 text-secondary-theme">
+                      {p.contactPerson || '—'}
                     </td>
                     <td className="py-3 px-4">
                       <span className="px-2.5 py-0.5 rounded-full surface-elevated text-secondary-theme">
@@ -232,6 +241,7 @@ export function PartnersPage() {
                           setEditingPartnerId(p.id);
                           setName(p.name);
                           setRole(p.role);
+                          setContactPerson(p.contactPerson || '');
                           setDocument(p.document || '');
                           setEmail(p.email || '');
                           setPhone(p.phone || '');
@@ -277,6 +287,18 @@ export function PartnersPage() {
             />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-secondary-theme mb-1">
+                Pessoa de Contato (Pessoa Física)
+              </label>
+              <input
+                type="text"
+                value={contactPerson}
+                onChange={(e) => setContactPerson(e.target.value)}
+                placeholder="Ex: João Silva (Gerente)"
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
             <div>
               <label className="block text-secondary-theme mb-1">Papel</label>
               <select

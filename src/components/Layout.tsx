@@ -5,7 +5,10 @@ import {
   TrendingUp,
   FileSpreadsheet,
   BarChart3,
+  Briefcase,
+  Boxes,
   Landmark,
+  LineChart,
   Settings,
   Sliders,
   Target,
@@ -31,6 +34,9 @@ export type NavTab =
   | 'metrics'
   | 'simulator'
   | 'budget'
+  | 'crm'
+  | 'catalog'
+  | 'commercial_metrics'
   | 'partners'
   | 'accounts'
   | 'settings';
@@ -46,17 +52,25 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard },
-  { id: 'transactions', label: 'Entradas & Saídas', icon: ArrowLeftRight },
-  { id: 'cashflow', label: 'Fluxo de Caixa', icon: TrendingUp },
-  { id: 'reconciliation', label: 'Conciliação OFX', icon: FileSpreadsheet },
-  { id: 'metrics', label: 'Métricas (Status Invest)', icon: BarChart3 },
-  { id: 'simulator', label: 'Simulador ("E se...")', icon: Sliders },
-  { id: 'budget', label: 'Orçamento & Aging', icon: Target },
-  { id: 'partners', label: 'Parceiros (Clientes/Forn.)', icon: Users },
-  { id: 'accounts', label: 'Contas & Cartões', icon: Landmark },
-  { id: 'settings', label: 'Configurações', icon: Settings }
+const NAV_ITEMS: Array<{
+  id: NavTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  roles: Array<'admin' | 'financeiro' | 'comercial'>;
+}> = [
+  { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard, roles: ['admin', 'financeiro'] },
+  { id: 'transactions', label: 'Entradas & Saídas', icon: ArrowLeftRight, roles: ['admin', 'financeiro'] },
+  { id: 'cashflow', label: 'Fluxo de Caixa', icon: TrendingUp, roles: ['admin', 'financeiro'] },
+  { id: 'reconciliation', label: 'Conciliação OFX', icon: FileSpreadsheet, roles: ['admin', 'financeiro'] },
+  { id: 'metrics', label: 'Métricas (Status Invest)', icon: BarChart3, roles: ['admin', 'financeiro'] },
+  { id: 'simulator', label: 'Simulador ("E se...")', icon: Sliders, roles: ['admin', 'financeiro'] },
+  { id: 'budget', label: 'Orçamento & Aging', icon: Target, roles: ['admin', 'financeiro'] },
+  { id: 'accounts', label: 'Contas & Cartões', icon: Landmark, roles: ['admin', 'financeiro'] },
+  { id: 'crm', label: 'Funil CRM & Propostas', icon: Briefcase, roles: ['admin', 'comercial'] },
+  { id: 'catalog', label: 'Catálogo & Estoque', icon: Boxes, roles: ['admin', 'comercial'] },
+  { id: 'commercial_metrics', label: 'Métricas Comerciais', icon: LineChart, roles: ['admin', 'comercial'] },
+  { id: 'partners', label: 'Parceiros (Clientes/Forn.)', icon: Users, roles: ['admin', 'financeiro', 'comercial'] },
+  { id: 'settings', label: 'Configurações', icon: Settings, roles: ['admin', 'financeiro'] }
 ];
 
 export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
@@ -130,7 +144,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
         </div>
 
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.filter((item) => !user || item.roles.includes(user.role)).map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (

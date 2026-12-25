@@ -14,6 +14,9 @@ import { SettingsPage } from './pages/SettingsPage';
 import { PartnersPage } from './pages/PartnersPage';
 import { BudgetPage } from './pages/BudgetPage';
 import { SimulatorPage } from './pages/SimulatorPage';
+import { CrmPage } from './pages/CrmPage';
+import { CatalogPage } from './pages/CatalogPage';
+import { CommercialMetricsPage } from './pages/CommercialMetricsPage';
 
 function HermesShell() {
   const { user, loading } = useAuth();
@@ -23,6 +26,18 @@ function HermesShell() {
   useEffect(() => {
     ensureDefaultSeed().then(() => setSeeded(true));
   }, []);
+
+  useEffect(() => {
+    if (user?.role === 'comercial') {
+      if (!['crm', 'catalog', 'commercial_metrics', 'partners'].includes(activeTab)) {
+        setActiveTab('crm');
+      }
+    } else if (user?.role === 'financeiro') {
+      if (['crm', 'catalog', 'commercial_metrics'].includes(activeTab)) {
+        setActiveTab('dashboard');
+      }
+    }
+  }, [user, activeTab]);
 
   if (loading || !seeded) {
     return (
@@ -45,6 +60,9 @@ function HermesShell() {
       {activeTab === 'metrics' && <MetricsPage />}
       {activeTab === 'simulator' && <SimulatorPage />}
       {activeTab === 'budget' && <BudgetPage />}
+      {activeTab === 'crm' && <CrmPage />}
+      {activeTab === 'catalog' && <CatalogPage />}
+      {activeTab === 'commercial_metrics' && <CommercialMetricsPage />}
       {activeTab === 'partners' && <PartnersPage />}
       {activeTab === 'accounts' && <AccountsPage />}
       {activeTab === 'settings' && <SettingsPage />}

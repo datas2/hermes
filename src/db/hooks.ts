@@ -18,6 +18,8 @@ export function useFinanceData() {
   const closedMonths = useLiveQuery(() => db.closedMonths.toArray(), [], []);
   const financeSettings = useLiveQuery(() => db.financeSettings.get('default'), [], undefined);
   const ofxRules = useLiveQuery(() => db.ofxRules.toArray(), [], []);
+  const catalogItems = useLiveQuery(() => db.catalogItems.orderBy('name').toArray(), [], []);
+  const deals = useLiveQuery(() => db.deals.orderBy('updatedAt').reverse().toArray(), [], []);
 
   return {
     accounts,
@@ -31,6 +33,8 @@ export function useFinanceData() {
     budgets,
     closedMonths,
     financeSettings,
-    ofxRules
+    ofxRules,
+    catalogItems,
+    deals
   };
 }
