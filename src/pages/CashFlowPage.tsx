@@ -63,7 +63,7 @@ export function CashFlowPage() {
           <button
             type="button"
             onClick={() => setGranularity('month')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
+            className={`px-4 py-2 rounded-xl text-base font-semibold transition-colors ${
               granularity === 'month'
                 ? 'bg-emerald-500 text-slate-950'
                 : 'surface-elevated text-secondary-theme'
@@ -74,7 +74,7 @@ export function CashFlowPage() {
           <button
             type="button"
             onClick={() => setGranularity('day')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
+            className={`px-4 py-2 rounded-xl text-base font-semibold transition-colors ${
               granularity === 'day'
                 ? 'bg-emerald-500 text-slate-950'
                 : 'surface-elevated text-secondary-theme'
@@ -84,7 +84,7 @@ export function CashFlowPage() {
           </button>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex items-center gap-2 text-base">
           <span className="text-secondary-theme">Mês referência:</span>
           <input
             type="month"
@@ -96,7 +96,7 @@ export function CashFlowPage() {
       </div>
 
       {negativeBuckets.length > 0 && (
-        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 flex items-center gap-3 text-xs text-rose-300">
+        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 flex items-center gap-3 text-base text-rose-300">
           <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
           <span>
             <strong>Alerta de Caixa:</strong> O saldo projetado fica negativo em{' '}
@@ -111,20 +111,20 @@ export function CashFlowPage() {
 
       {/* Chart */}
       <div className="surface-card rounded-2xl p-5">
-        <h3 className="text-sm font-semibold text-primary-theme mb-1">
+        <h3 className="text-base font-semibold text-primary-theme mb-1">
           Previsto vs. Saldo Projetado
         </h3>
-        <p className="text-xs text-muted-theme mb-4">
+        <p className="text-base text-muted-theme mb-4">
           Combina lançamentos liquidados + contas a pagar/receber em aberto
         </p>
         <div className="h-80">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={chartData}>
               <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-              <XAxis dataKey="label" stroke="#94a3b8" fontSize={12} />
+              <XAxis dataKey="label" stroke="#94a3b8" fontSize={16} />
               <YAxis
                 stroke="#94a3b8"
-                fontSize={12}
+                fontSize={16}
                 tickFormatter={(v) => formatCompactBRL(Number(v) * 100)}
               />
               <Tooltip
@@ -154,9 +154,9 @@ export function CashFlowPage() {
       {/* Table */}
       <div className="surface-card rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="w-full text-left border-collapse text-base">
             <thead>
-              <tr className="border-b border-theme text-[11px] uppercase text-muted-theme">
+              <tr className="border-b border-theme text-base uppercase text-muted-theme">
                 <th className="py-3 px-4">Período</th>
                 <th className="py-3 px-4 text-right">Entradas Real.</th>
                 <th className="py-3 px-4 text-right">Saídas Real.</th>

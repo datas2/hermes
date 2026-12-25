@@ -24,19 +24,19 @@ export function LoginPage() {
           <img src="/icons/hermes-icon.svg" alt="Hermes" className="w-11 h-11 rounded-xl" />
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-primary-theme">Hermes</h1>
-            <p className="text-xs text-secondary-theme">
+            <p className="text-base text-secondary-theme">
               Gestão Financeira, Fluxo de Caixa &amp; Métricas
             </p>
           </div>
         </div>
 
-        <p className="text-sm text-secondary-theme mb-6 leading-relaxed">
+        <p className="text-base text-secondary-theme mb-6 leading-relaxed">
           Acesso restrito a emails autorizados. Faça login com sua conta Google corporativa ou
           pessoal cadastrada na allowlist.
         </p>
 
         {authError && (
-          <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-400">
+          <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-base text-rose-400">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{authError}</span>
           </div>
@@ -56,7 +56,7 @@ export function LoginPage() {
         </a>
 
         {health && !health.oauthConfigured && (
-          <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-400">
+          <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-base text-amber-400">
             Configure <code className="font-mono">GOOGLE_CLIENT_ID</code>,{' '}
             <code className="font-mono">GOOGLE_CLIENT_SECRET</code> e{' '}
             <code className="font-mono">ALLOWED_EMAILS</code> no arquivo{' '}
@@ -67,14 +67,14 @@ export function LoginPage() {
         {health?.allowDevLogin && (
           <div className="mt-6 pt-5 border-t border-theme">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-secondary-theme flex items-center gap-1.5">
+              <span className="text-base font-medium text-secondary-theme flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
                 Modo Desenvolvimento Local
               </span>
               <select
                 value={devRole}
                 onChange={(e) => setDevRole(e.target.value as 'admin' | 'financeiro' | 'comercial')}
-                className="text-xs rounded-lg surface-elevated px-2 py-1 text-primary-theme"
+                className="text-base rounded-lg surface-elevated px-2 py-1 text-primary-theme"
               >
                 <option value="admin">Admin</option>
                 <option value="financeiro">Financeiro</option>
@@ -84,14 +84,14 @@ export function LoginPage() {
             <button
               type="button"
               onClick={() => void devLogin(`dev-${devRole}@hermes.local`, devRole)}
-              className="w-full rounded-xl surface-elevated hover:border-cyan-500/50 py-2.5 px-4 text-xs font-medium text-cyan-400 transition-colors"
+              className="w-full rounded-xl surface-elevated hover:border-cyan-500/50 py-2.5 px-4 text-base font-medium text-cyan-400 transition-colors"
             >
               Entrar como Dev ({devRole})
             </button>
           </div>
         )}
 
-        <p className="mt-6 text-[11px] text-center text-muted-theme">
+        <p className="mt-6 text-base text-center text-muted-theme">
           PWA Local-First • Dados armazenados no navegador (IndexedDB)
         </p>
       </div>

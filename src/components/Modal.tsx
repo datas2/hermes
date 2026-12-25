@@ -37,7 +37,7 @@ export function Modal({
         <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-theme">
           <div>
             <h3 className="text-lg font-semibold text-primary-theme">{title}</h3>
-            {subtitle && <p className="text-xs text-secondary-theme mt-0.5">{subtitle}</p>}
+            {subtitle && <p className="text-base text-secondary-theme mt-0.5">{subtitle}</p>}
           </div>
           <button
             type="button"

@@ -175,7 +175,7 @@ export function ReconciliationPage() {
               <FileSpreadsheet className="w-5 h-5 text-emerald-400" />
               Importar Extrato Bancário (.OFX)
             </h3>
-            <p className="text-xs text-secondary-theme mt-1">
+            <p className="text-base text-secondary-theme mt-1">
               Parser 100% local (OFX 1.x SGML e 2.x XML, UTF-8 / ISO-8859-1). Deduplicação automática
               por FITID.
             </p>
@@ -185,7 +185,7 @@ export function ReconciliationPage() {
             <select
               value={selectedAccountId}
               onChange={(e) => setSelectedAccountId(e.target.value)}
-              className="surface-elevated rounded-xl px-3 py-2.5 text-xs text-primary-theme"
+              className="surface-elevated rounded-xl px-3 py-2.5 text-base text-primary-theme"
             >
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -194,7 +194,7 @@ export function ReconciliationPage() {
               ))}
             </select>
 
-            <label className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-xs px-4 py-2.5 transition-colors">
+            <label className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5 transition-colors">
               <Upload className="w-4 h-4" />
               Selecionar arquivo .OFX
               <input type="file" accept=".ofx,.OFX" onChange={(e) => void handleFileUpload(e)} className="hidden" />
@@ -203,7 +203,7 @@ export function ReconciliationPage() {
         </div>
 
         {importSummary && (
-          <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300 flex items-center gap-2">
+          <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-base text-emerald-300 flex items-center gap-2">
             <Check className="w-4 h-4 text-emerald-400" />
             {importSummary}
           </div>
@@ -214,8 +214,8 @@ export function ReconciliationPage() {
       {parsedOfx && (
         <div className="surface-card rounded-2xl overflow-hidden">
           <div className="px-5 py-4 border-b border-theme flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs space-y-0.5">
-              <p className="font-semibold text-primary-theme text-sm">
+            <div className="text-base space-y-0.5">
+              <p className="font-semibold text-primary-theme text-base">
                 {fileName} — {parsedOfx.transactions.length} movimentações
               </p>
               <p className="text-muted-theme">
@@ -229,7 +229,7 @@ export function ReconciliationPage() {
             <button
               type="button"
               onClick={() => void handleApplyAll()}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-xs px-4 py-2.5"
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5"
             >
               <GitMerge className="w-4 h-4" />
               Confirmar Conciliação
@@ -237,9 +237,9 @@ export function ReconciliationPage() {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full text-left border-collapse text-base">
               <thead>
-                <tr className="border-b border-theme text-[11px] uppercase text-muted-theme">
+                <tr className="border-b border-theme text-base uppercase text-muted-theme">
                   <th className="py-3 px-4">Data</th>
                   <th className="py-3 px-4">Extrato (OFX)</th>
                   <th className="py-3 px-4 text-right">Valor</th>
@@ -258,7 +258,7 @@ export function ReconciliationPage() {
                       </td>
                       <td className="py-3 px-4">
                         <p className="font-medium text-primary-theme">{item.ofx.description}</p>
-                        <p className="text-[10px] text-muted-theme font-mono">
+                        <p className="text-base text-muted-theme font-mono">
                           FITID: {item.ofx.fitId}
                         </p>
                       </td>
@@ -271,7 +271,7 @@ export function ReconciliationPage() {
                       </td>
                       <td className="py-3 px-4">
                         {isDup ? (
-                          <span className="px-2 py-0.5 rounded-full bg-slate-700/40 text-slate-300 text-[11px]">
+                          <span className="px-2 py-0.5 rounded-full bg-slate-700/40 text-slate-300 text-base">
                             Já importado (FITID)
                           </span>
                         ) : item.suggestedTransaction ? (
@@ -279,13 +279,13 @@ export function ReconciliationPage() {
                             <span className="font-medium">
                               Match: {item.suggestedTransaction.description}
                             </span>
-                            <span className="block text-[10px] text-muted-theme">
+                            <span className="block text-base text-muted-theme">
                               Venc. {formatDateBR(item.suggestedTransaction.dueDate)} • Dif:{' '}
                               {item.dateDiffDays}d
                             </span>
                           </div>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 text-[11px]">
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 text-base">
                             Sem correspondência
                           </span>
                         )}
@@ -361,14 +361,14 @@ export function ReconciliationPage() {
 
       {/* Import History */}
       <div className="surface-card rounded-2xl p-5">
-        <h4 className="text-sm font-semibold text-primary-theme mb-3 flex items-center gap-2">
+        <h4 className="text-base font-semibold text-primary-theme mb-3 flex items-center gap-2">
           <RefreshCw className="w-4 h-4 text-cyan-400" />
           Histórico de Importações OFX
         </h4>
         {ofxImports.length === 0 ? (
-          <p className="text-xs text-muted-theme">Nenhuma importação realizada ainda.</p>
+          <p className="text-base text-muted-theme">Nenhuma importação realizada ainda.</p>
         ) : (
-          <div className="space-y-2 text-xs">
+          <div className="space-y-2 text-base">
             {ofxImports.map((imp) => (
               <div
                 key={imp.id}
@@ -376,7 +376,7 @@ export function ReconciliationPage() {
               >
                 <div>
                   <p className="font-medium text-primary-theme">{imp.fileName}</p>
-                  <p className="text-muted-theme text-[11px]">
+                  <p className="text-muted-theme text-base">
                     Importado em {formatDateBR(imp.createdAt)} • {imp.totalTransactions} itens no
                     arquivo
                   </p>

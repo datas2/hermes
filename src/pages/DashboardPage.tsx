@@ -89,40 +89,40 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="surface-card rounded-2xl p-5">
-          <div className="flex items-center justify-between text-secondary-theme text-xs font-medium">
+          <div className="flex items-center justify-between text-secondary-theme text-base font-medium">
             <span>Saldo Disponível em Contas</span>
             <Landmark className="w-4 h-4 text-emerald-400" />
           </div>
           <p className="text-2xl font-bold text-primary-theme mt-2">{formatBRL(totalCashCents)}</p>
-          <p className="text-xs text-muted-theme mt-1">
+          <p className="text-base text-muted-theme mt-1">
             {accounts.filter((a) => a.active).length} conta(s) ativa(s)
           </p>
         </div>
 
         <div className="surface-card rounded-2xl p-5">
-          <div className="flex items-center justify-between text-secondary-theme text-xs font-medium">
+          <div className="flex items-center justify-between text-secondary-theme text-base font-medium">
             <span>Entradas ({formatMonthBR(currentMonth)})</span>
             <ArrowDownLeft className="w-4 h-4 text-emerald-400" />
           </div>
           <p className="text-2xl font-bold text-emerald-400 mt-2">{formatBRL(incomeRealized)}</p>
-          <p className="text-xs text-muted-theme mt-1">
+          <p className="text-base text-muted-theme mt-1">
             + {formatBRL(incomePending)} previsto a receber
           </p>
         </div>
 
         <div className="surface-card rounded-2xl p-5">
-          <div className="flex items-center justify-between text-secondary-theme text-xs font-medium">
+          <div className="flex items-center justify-between text-secondary-theme text-base font-medium">
             <span>Saídas ({formatMonthBR(currentMonth)})</span>
             <ArrowUpRight className="w-4 h-4 text-rose-400" />
           </div>
           <p className="text-2xl font-bold text-rose-400 mt-2">{formatBRL(expenseRealized)}</p>
-          <p className="text-xs text-muted-theme mt-1">
+          <p className="text-base text-muted-theme mt-1">
             + {formatBRL(expensePending)} previsto a pagar
           </p>
         </div>
 
         <div className="surface-card rounded-2xl p-5">
-          <div className="flex items-center justify-between text-secondary-theme text-xs font-medium">
+          <div className="flex items-center justify-between text-secondary-theme text-base font-medium">
             <span>EBITDA ({formatMonthBR(currentMonth)})</span>
             <TrendingUp className="w-4 h-4 text-cyan-400" />
           </div>
@@ -133,7 +133,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
           >
             {formatBRL(dre.ebitdaCents)}
           </p>
-          <p className="text-xs text-muted-theme mt-1">
+          <p className="text-base text-muted-theme mt-1">
             Lucro Líq.: {formatBRL(dre.lucroLiquidoCents)}
           </p>
         </div>
@@ -144,15 +144,15 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
         <div className="lg:col-span-2 surface-card rounded-2xl p-5">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-sm font-semibold text-primary-theme">
+              <h3 className="text-base font-semibold text-primary-theme">
                 Fluxo Mensal (Últimos 6 meses)
               </h3>
-              <p className="text-xs text-muted-theme">Entradas vs Saídas (Realizado + Previsto)</p>
+              <p className="text-base text-muted-theme">Entradas vs Saídas (Realizado + Previsto)</p>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('cashflow')}
-              className="text-xs font-medium text-emerald-400 hover:underline"
+              className="text-base font-medium text-emerald-400 hover:underline"
             >
               Ver fluxo completo
             </button>
@@ -161,10 +161,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={cashSeries}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-                <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} />
+                <XAxis dataKey="name" stroke="#94a3b8" fontSize={16} />
                 <YAxis
                   stroke="#94a3b8"
-                  fontSize={12}
+                  fontSize={16}
                   tickFormatter={(v) => formatCompactBRL(Number(v) * 100)}
                 />
                 <Tooltip
@@ -187,13 +187,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
         <div className="surface-card rounded-2xl p-5 flex flex-col">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-sm font-semibold text-primary-theme">Próximos Vencimentos</h3>
-              <p className="text-xs text-muted-theme">Contas a pagar e receber em aberto</p>
+              <h3 className="text-base font-semibold text-primary-theme">Próximos Vencimentos</h3>
+              <p className="text-base text-muted-theme">Contas a pagar e receber em aberto</p>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('transactions')}
-              className="text-xs font-medium text-emerald-400 hover:underline"
+              className="text-base font-medium text-emerald-400 hover:underline"
             >
               Gerenciar
             </button>
@@ -202,7 +202,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
           {upcomingPending.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center py-8">
               <Wallet className="w-8 h-8 text-muted-theme mb-2" />
-              <p className="text-xs text-secondary-theme">Nenhum lançamento pendente.</p>
+              <p className="text-base text-secondary-theme">Nenhum lançamento pendente.</p>
             </div>
           ) : (
             <div className="space-y-2.5 flex-1">
@@ -214,11 +214,11 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
                     className="surface-elevated rounded-xl p-3 flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
-                      <p className="text-xs font-medium text-primary-theme truncate">
+                      <p className="text-base font-medium text-primary-theme truncate">
                         {tx.description}
                       </p>
                       <p
-                        className={`text-[11px] mt-0.5 ${
+                        className={`text-base mt-0.5 ${
                           overdue ? 'text-rose-400 font-medium' : 'text-muted-theme'
                         }`}
                       >
@@ -227,7 +227,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span
-                        className={`text-xs font-semibold ${
+                        className={`text-base font-semibold ${
                           tx.type === 'income' ? 'text-emerald-400' : 'text-rose-400'
                         }`}
                       >

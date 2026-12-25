@@ -107,14 +107,14 @@ export function AccountsPage() {
       {/* Bank Accounts */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-primary-theme flex items-center gap-2">
+          <h3 className="text-base font-semibold text-primary-theme flex items-center gap-2">
             <Landmark className="w-4 h-4 text-emerald-400" />
             Contas Bancárias
           </h3>
           <button
             type="button"
             onClick={() => setAccModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-xs px-3.5 py-2"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-3.5 py-2"
           >
             <Plus className="w-4 h-4" />
             Nova Conta
@@ -127,8 +127,8 @@ export function AccountsPage() {
             return (
               <div key={acc.id} className="surface-card rounded-2xl p-5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-secondary-theme">{acc.bankName}</span>
-                  <span className="text-[10px] uppercase px-2 py-0.5 rounded-full surface-elevated text-muted-theme">
+                  <span className="text-base font-medium text-secondary-theme">{acc.bankName}</span>
+                  <span className="text-base uppercase px-2 py-0.5 rounded-full surface-elevated text-muted-theme">
                     {acc.type === 'checking'
                       ? 'Corrente'
                       : acc.type === 'savings'
@@ -146,7 +146,7 @@ export function AccountsPage() {
                 >
                   {formatBRL(bal)}
                 </p>
-                <p className="text-[11px] text-muted-theme mt-1">
+                <p className="text-base text-muted-theme mt-1">
                   Saldo inicial: {formatBRL(acc.initialBalanceCents)}
                 </p>
               </div>
@@ -159,7 +159,7 @@ export function AccountsPage() {
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <h3 className="text-sm font-semibold text-primary-theme flex items-center gap-2">
+            <h3 className="text-base font-semibold text-primary-theme flex items-center gap-2">
               <CardIcon className="w-4 h-4 text-amber-400" />
               Cartões de Crédito &amp; Faturas
             </h3>
@@ -167,7 +167,7 @@ export function AccountsPage() {
               type="month"
               value={invoiceMonth}
               onChange={(e) => setInvoiceMonth(e.target.value)}
-              className="surface-elevated rounded-xl px-3 py-1.5 text-xs text-primary-theme"
+              className="surface-elevated rounded-xl px-3 py-1.5 text-base text-primary-theme"
             />
           </div>
           <button
@@ -176,7 +176,7 @@ export function AccountsPage() {
               setCardAccountId(accounts[0]?.id || '');
               setCardModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl surface-elevated hover:border-amber-500/40 text-amber-400 font-semibold text-xs px-3.5 py-2"
+            className="inline-flex items-center gap-1.5 rounded-xl surface-elevated hover:border-amber-500/40 text-amber-400 font-semibold text-base px-3.5 py-2"
           >
             <Plus className="w-4 h-4" />
             Novo Cartão
@@ -184,7 +184,7 @@ export function AccountsPage() {
         </div>
 
         {creditCards.length === 0 ? (
-          <div className="surface-card rounded-2xl p-6 text-center text-xs text-muted-theme">
+          <div className="surface-card rounded-2xl p-6 text-center text-base text-muted-theme">
             Nenhum cartão de crédito cadastrado.
           </div>
         ) : (
@@ -206,18 +206,18 @@ export function AccountsPage() {
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="text-base font-semibold text-primary-theme">{card.name}</p>
-                      <p className="text-[11px] text-muted-theme">
+                      <p className="text-base text-muted-theme">
                         {card.brand} • Fecha dia {card.closingDay} • Vence dia {card.dueDay}
                       </p>
                     </div>
-                    <span className="text-xs text-secondary-theme">
+                    <span className="text-base text-secondary-theme">
                       Limite: {formatBRL(card.limitCents)}
                     </span>
                   </div>
 
                   <div className="surface-elevated rounded-xl p-3 flex items-center justify-between">
                     <div>
-                      <p className="text-[11px] text-muted-theme">
+                      <p className="text-base text-muted-theme">
                         Fatura {formatMonthBR(invoiceMonth)} ({invoiceTxs.length} compras)
                       </p>
                       <p className="text-xl font-bold text-amber-400">{formatBRL(totalInvoice)}</p>
@@ -229,13 +229,13 @@ export function AccountsPage() {
                         onClick={() =>
                           void handlePayInvoice(card.id, card.name, pendingTotal, card.accountId)
                         }
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-xs px-3.5 py-2"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-3.5 py-2"
                       >
                         <CheckCircle2 className="w-4 h-4" />
                         Pagar Fatura
                       </button>
                     ) : totalInvoice > 0 ? (
-                      <span className="text-xs font-semibold text-emerald-400">Fatura Paga</span>
+                      <span className="text-base font-semibold text-emerald-400">Fatura Paga</span>
                     ) : null}
                   </div>
                 </div>
@@ -247,7 +247,7 @@ export function AccountsPage() {
 
       {/* New Account Modal */}
       <Modal open={accModalOpen} onClose={() => setAccModalOpen(false)} title="Nova Conta Bancária">
-        <form onSubmit={(e) => void handleSaveAccount(e)} className="space-y-4 text-xs">
+        <form onSubmit={(e) => void handleSaveAccount(e)} className="space-y-4 text-base">
           <div>
             <label className="block text-secondary-theme mb-1">Nome da Conta</label>
             <input
@@ -313,7 +313,7 @@ export function AccountsPage() {
 
       {/* New Credit Card Modal */}
       <Modal open={cardModalOpen} onClose={() => setCardModalOpen(false)} title="Novo Cartão de Crédito">
-        <form onSubmit={(e) => void handleSaveCard(e)} className="space-y-4 text-xs">
+        <form onSubmit={(e) => void handleSaveCard(e)} className="space-y-4 text-base">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-secondary-theme mb-1">Nome do Cartão</label>

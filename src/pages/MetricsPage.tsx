@@ -144,7 +144,7 @@ export function MetricsPage() {
     const items = indicators.filter((i) => i.group === group);
     return (
       <div className="space-y-3">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-secondary-theme">{title}</h3>
+        <h3 className="text-base font-bold uppercase tracking-wider text-secondary-theme">{title}</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {items.map((metric) => {
             const badge = healthBadge(metric.health);
@@ -153,7 +153,7 @@ export function MetricsPage() {
               <div key={metric.id} className="surface-card rounded-2xl p-5 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-secondary-theme flex items-center gap-1.5">
+                    <span className="text-base font-medium text-secondary-theme flex items-center gap-1.5">
                       {metric.label}
                       <button
                         type="button"
@@ -164,16 +164,16 @@ export function MetricsPage() {
                         <HelpCircle className="w-3.5 h-3.5" />
                       </button>
                     </span>
-                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${badge.cls}`}>
+                    <span className={`text-base font-semibold px-2 py-0.5 rounded-full border ${badge.cls}`}>
                       {badge.label}
                     </span>
                   </div>
                   <p className="text-2xl font-bold text-primary-theme mt-2">{metric.formatted}</p>
-                  <p className="text-[11px] text-muted-theme mt-1">{metric.benchmark}</p>
+                  <p className="text-base text-muted-theme mt-1">{metric.benchmark}</p>
                 </div>
 
                 {showInfo && (
-                  <div className="mt-3 pt-3 border-t border-theme text-[11px] space-y-1 text-secondary-theme">
+                  <div className="mt-3 pt-3 border-t border-theme text-base space-y-1 text-secondary-theme">
                     <p>
                       <strong className="text-cyan-400">Fórmula:</strong> {metric.formula}
                     </p>
@@ -192,7 +192,7 @@ export function MetricsPage() {
     <div className="space-y-6">
       {/* Header Controls */}
       <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2.5 text-base">
           <input
             type="month"
             value={selectedMonth}
@@ -221,7 +221,7 @@ export function MetricsPage() {
         <button
           type="button"
           onClick={openSnapshotModal}
-          className="inline-flex items-center gap-2 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 hover:bg-cyan-500/25 font-semibold text-xs px-4 py-2.5 transition-colors"
+          className="inline-flex items-center gap-2 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 hover:bg-cyan-500/25 font-semibold text-base px-4 py-2.5 transition-colors"
         >
           <PencilLine className="w-4 h-4" />
           Snapshot Patrimonial ({formatMonthBR(selectedMonth)})
@@ -229,7 +229,7 @@ export function MetricsPage() {
       </div>
 
       {!currentSnapshot && (
-        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 flex items-center justify-between gap-3 text-xs text-amber-300">
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 flex items-center justify-between gap-3 text-base text-amber-300">
           <div className="flex items-center gap-2.5">
             <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0" />
             <span>
@@ -256,17 +256,17 @@ export function MetricsPage() {
       {/* Historical Margins Chart + DRE */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="surface-card rounded-2xl p-5">
-          <h3 className="text-sm font-semibold text-primary-theme flex items-center gap-2 mb-1">
+          <h3 className="text-base font-semibold text-primary-theme flex items-center gap-2 mb-1">
             <TrendingUp className="w-4 h-4 text-emerald-400" />
             Histórico de Margens (6 meses)
           </h3>
-          <p className="text-xs text-muted-theme mb-4">Evolução percentual estilo Status Invest</p>
+          <p className="text-base text-muted-theme mb-4">Evolução percentual estilo Status Invest</p>
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={historyChartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-                <XAxis dataKey="month" stroke="#94a3b8" fontSize={12} />
-                <YAxis stroke="#94a3b8" fontSize={12} tickFormatter={(v) => `${v}%`} />
+                <XAxis dataKey="month" stroke="#94a3b8" fontSize={16} />
+                <YAxis stroke="#94a3b8" fontSize={16} tickFormatter={(v) => `${v}%`} />
                 <Tooltip
                   formatter={(v) => `${v}%`}
                   contentStyle={{
@@ -286,15 +286,15 @@ export function MetricsPage() {
         </div>
 
         <div className="surface-card rounded-2xl p-5">
-          <h3 className="text-sm font-semibold text-primary-theme flex items-center gap-2 mb-1">
+          <h3 className="text-base font-semibold text-primary-theme flex items-center gap-2 mb-1">
             <Activity className="w-4 h-4 text-cyan-400" />
             DRE Gerencial — {dre.periodLabel}
           </h3>
-          <p className="text-xs text-muted-theme mb-4">
+          <p className="text-base text-muted-theme mb-4">
             Base: {basis === 'competence' ? 'Competência' : 'Caixa'}
           </p>
 
-          <div className="space-y-2 text-xs">
+          <div className="space-y-2 text-base">
             {[
               { label: '(+) Receita Bruta', value: dre.receitaBrutaCents, strong: false },
               { label: '(-) Deduções e Impostos', value: -dre.deducoesImpostosCents, strong: false },
@@ -329,7 +329,7 @@ export function MetricsPage() {
         title={`Snapshot Patrimonial — ${formatMonthBR(selectedMonth)}`}
         subtitle="Informe os valores patrimoniais de fechamento do mês para cálculo de ROE, ROIC e Endividamento."
       >
-        <form onSubmit={(e) => void handleSaveSnapshot(e)} className="space-y-4 text-xs">
+        <form onSubmit={(e) => void handleSaveSnapshot(e)} className="space-y-4 text-base">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-secondary-theme mb-1">Dívida Bruta (R$)</label>

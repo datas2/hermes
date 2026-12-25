@@ -23,7 +23,7 @@ function HermesShell() {
 
   if (loading || !seeded) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-sm text-secondary-theme">
+      <div className="min-h-screen flex items-center justify-center text-base text-secondary-theme">
         Carregando Hermes...
       </div>
     );

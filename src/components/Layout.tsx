@@ -108,7 +108,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
               <span className="font-bold text-lg tracking-tight text-primary-theme block leading-none">
                 Hermes
               </span>
-              <span className="text-[11px] text-muted-theme">Financeiro • v0.1</span>
+              <span className="text-base text-muted-theme">Financeiro • v0.1</span>
             </div>
           </div>
           <button
@@ -132,7 +132,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
                   onSelectTab(item.id);
                   setMobileMenuOpen(false);
                 }}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-base font-medium transition-all ${
                   active
                     ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shadow-xs'
                     : 'text-secondary-theme hover:text-primary-theme hover:bg-slate-800/30 border border-transparent'
@@ -150,7 +150,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
             <button
               type="button"
               onClick={() => void handleInstallPwa()}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 text-xs font-semibold hover:bg-cyan-500/25 transition-colors"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 text-base font-semibold hover:bg-cyan-500/25 transition-colors"
             >
               <Smartphone className="w-4 h-4" />
               Instalar App (PWA)
@@ -160,7 +160,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
           <button
             type="button"
             onClick={() => void handleQuickBackup()}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl surface-elevated text-xs font-medium text-secondary-theme hover:text-primary-theme transition-colors"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl surface-elevated text-base font-medium text-secondary-theme hover:text-primary-theme transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
             Exportar Backup (.json)
@@ -169,10 +169,10 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
           {user && (
             <div className="flex items-center justify-between gap-2 pt-2 px-1">
               <div className="min-w-0">
-                <p className="text-xs font-medium text-primary-theme truncate">{user.name}</p>
+                <p className="text-base font-medium text-primary-theme truncate">{user.name}</p>
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <span
-                    className={`text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded border ${roleBadgeColor}`}
+                    className={`text-base uppercase font-semibold px-1.5 py-0.5 rounded border ${roleBadgeColor}`}
                   >
                     {user.role}
                   </span>
@@ -210,7 +210,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
           </div>
 
           <div className="flex items-center gap-2.5">
-            <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-muted-theme px-2.5 py-1 rounded-lg surface-elevated">
+            <span className="hidden sm:inline-flex items-center gap-1.5 text-base text-muted-theme px-2.5 py-1 rounded-lg surface-elevated">
               <HardDrive className="w-3.5 h-3.5 text-emerald-400" />
               Banco Local (IndexedDB)
             </span>
@@ -226,7 +226,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
         </header>
 
         {showPersistenceBanner && (
-          <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 lg:px-6 py-2 flex items-center justify-between gap-3 text-xs text-amber-300">
+          <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 lg:px-6 py-2 flex items-center justify-between gap-3 text-base text-amber-300">
             <div className="flex items-center gap-2">
               <HardDrive className="w-4 h-4 shrink-0 text-amber-400" />
               <span>

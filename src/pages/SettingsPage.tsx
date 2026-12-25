@@ -89,10 +89,10 @@ export function SettingsPage() {
       {/* Backup & Restore */}
       <div className="surface-card rounded-2xl p-6 space-y-4">
         <div>
-          <h3 className="text-sm font-semibold text-primary-theme">
+          <h3 className="text-base font-semibold text-primary-theme">
             Backup &amp; Portabilidade (IndexedDB)
           </h3>
-          <p className="text-xs text-secondary-theme mt-1">
+          <p className="text-base text-secondary-theme mt-1">
             Exporte todos os seus dados (contas, cartões, lançamentos, anexos, OFX e snapshots) em
             um arquivo <code className="font-mono">.json</code> ou restaure em outro navegador.
           </p>
@@ -102,13 +102,13 @@ export function SettingsPage() {
           <button
             type="button"
             onClick={() => void handleExport()}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-xs px-4 py-2.5"
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5"
           >
             <Download className="w-4 h-4" />
             Exportar Backup (.json)
           </button>
 
-          <label className="cursor-pointer inline-flex items-center gap-2 rounded-xl surface-elevated hover:border-cyan-500/40 text-cyan-400 font-semibold text-xs px-4 py-2.5">
+          <label className="cursor-pointer inline-flex items-center gap-2 rounded-xl surface-elevated hover:border-cyan-500/40 text-cyan-400 font-semibold text-base px-4 py-2.5">
             <Upload className="w-4 h-4" />
             Restaurar Backup (.json)
             <input type="file" accept=".json" onChange={(e) => void handleImport(e)} className="hidden" />
@@ -116,7 +116,7 @@ export function SettingsPage() {
         </div>
 
         {statusMessage && (
-          <p className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3 py-2">
+          <p className="text-base text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3 py-2">
             {statusMessage}
           </p>
         )}
@@ -125,12 +125,12 @@ export function SettingsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Plano de Contas DRE */}
         <div className="surface-card rounded-2xl p-5 space-y-4">
-          <h3 className="text-sm font-semibold text-primary-theme flex items-center gap-2">
+          <h3 className="text-base font-semibold text-primary-theme flex items-center gap-2">
             <FolderTree className="w-4 h-4 text-emerald-400" />
             Plano de Contas (DRE)
           </h3>
 
-          <form onSubmit={(e) => void handleAddCategory(e)} className="flex flex-wrap gap-2 text-xs">
+          <form onSubmit={(e) => void handleAddCategory(e)} className="flex flex-wrap gap-2 text-base">
             <input
               type="text"
               placeholder="Nova categoria..."
@@ -164,14 +164,14 @@ export function SettingsPage() {
             </button>
           </form>
 
-          <div className="space-y-1.5 max-h-72 overflow-y-auto text-xs">
+          <div className="space-y-1.5 max-h-72 overflow-y-auto text-base">
             {categories.map((c) => (
               <div
                 key={c.id}
                 className="surface-elevated rounded-xl px-3 py-2 flex items-center justify-between gap-2"
               >
                 <span className="text-primary-theme font-medium">{c.name}</span>
-                <span className="text-[11px] text-muted-theme">{DRE_GROUP_LABELS[c.dreGroup]}</span>
+                <span className="text-base text-muted-theme">{DRE_GROUP_LABELS[c.dreGroup]}</span>
               </div>
             ))}
           </div>
@@ -179,12 +179,12 @@ export function SettingsPage() {
 
         {/* Centros de Custo */}
         <div className="surface-card rounded-2xl p-5 space-y-4">
-          <h3 className="text-sm font-semibold text-primary-theme flex items-center gap-2">
+          <h3 className="text-base font-semibold text-primary-theme flex items-center gap-2">
             <Tags className="w-4 h-4 text-cyan-400" />
             Centros de Custo
           </h3>
 
-          <form onSubmit={(e) => void handleAddCostCenter(e)} className="flex flex-wrap gap-2 text-xs">
+          <form onSubmit={(e) => void handleAddCostCenter(e)} className="flex flex-wrap gap-2 text-base">
             <input
               type="text"
               placeholder="Código (ex: 004)"
@@ -208,14 +208,14 @@ export function SettingsPage() {
             </button>
           </form>
 
-          <div className="space-y-1.5 max-h-72 overflow-y-auto text-xs">
+          <div className="space-y-1.5 max-h-72 overflow-y-auto text-base">
             {costCenters.map((cc) => (
               <div
                 key={cc.id}
                 className="surface-elevated rounded-xl px-3 py-2 flex items-center justify-between gap-2"
               >
                 <span className="text-primary-theme font-medium">{cc.name}</span>
-                <span className="text-[11px] font-mono text-muted-theme">{cc.code}</span>
+                <span className="text-base font-mono text-muted-theme">{cc.code}</span>
               </div>
             ))}
           </div>

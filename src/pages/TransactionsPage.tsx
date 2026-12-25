@@ -273,12 +273,12 @@ export function TransactionsPage() {
             type="month"
             value={monthFilter}
             onChange={(e) => setMonthFilter(e.target.value)}
-            className="surface-elevated rounded-xl px-3 py-2 text-xs text-primary-theme"
+            className="surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
           />
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as 'all' | TransactionType)}
-            className="surface-elevated rounded-xl px-3 py-2 text-xs text-primary-theme"
+            className="surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
           >
             <option value="all">Todos os tipos</option>
             <option value="income">Entradas</option>
@@ -288,7 +288,7 @@ export function TransactionsPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | TransactionStatus)}
-            className="surface-elevated rounded-xl px-3 py-2 text-xs text-primary-theme"
+            className="surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
           >
             <option value="all">Todos os status</option>
             <option value="settled">Realizado (Pago/Recebido)</option>
@@ -301,7 +301,7 @@ export function TransactionsPage() {
               placeholder="Buscar descrição ou categoria..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="surface-elevated rounded-xl pl-8 pr-3 py-2 text-xs text-primary-theme w-56"
+              className="surface-elevated rounded-xl pl-8 pr-3 py-2 text-base text-primary-theme w-56"
             />
           </div>
         </div>
@@ -309,7 +309,7 @@ export function TransactionsPage() {
         <button
           type="button"
           onClick={openNewModal}
-          className="flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-xs px-4 py-2.5 transition-colors"
+          className="flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5 transition-colors"
         >
           <Plus className="w-4 h-4" />
           Novo Lançamento
@@ -319,17 +319,17 @@ export function TransactionsPage() {
       {/* Summary Bar */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="surface-card rounded-xl px-4 py-3 flex items-center justify-between">
-          <span className="text-xs text-secondary-theme">Entradas filtradas</span>
-          <span className="text-sm font-bold text-emerald-400">{formatBRL(totals.income)}</span>
+          <span className="text-base text-secondary-theme">Entradas filtradas</span>
+          <span className="text-base font-bold text-emerald-400">{formatBRL(totals.income)}</span>
         </div>
         <div className="surface-card rounded-xl px-4 py-3 flex items-center justify-between">
-          <span className="text-xs text-secondary-theme">Saídas filtradas</span>
-          <span className="text-sm font-bold text-rose-400">{formatBRL(totals.expense)}</span>
+          <span className="text-base text-secondary-theme">Saídas filtradas</span>
+          <span className="text-base font-bold text-rose-400">{formatBRL(totals.expense)}</span>
         </div>
         <div className="surface-card rounded-xl px-4 py-3 flex items-center justify-between">
-          <span className="text-xs text-secondary-theme">Saldo líquido</span>
+          <span className="text-base text-secondary-theme">Saldo líquido</span>
           <span
-            className={`text-sm font-bold ${
+            className={`text-base font-bold ${
               totals.net >= 0 ? 'text-cyan-400' : 'text-rose-400'
             }`}
           >
@@ -343,7 +343,7 @@ export function TransactionsPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-theme text-[11px] uppercase tracking-wider text-muted-theme">
+              <tr className="border-b border-theme text-base uppercase tracking-wider text-muted-theme">
                 <th className="py-3 px-4">Data</th>
                 <th className="py-3 px-4">Descrição</th>
                 <th className="py-3 px-4">Categoria</th>
@@ -353,7 +353,7 @@ export function TransactionsPage() {
                 <th className="py-3 px-4 text-right">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/40 text-xs">
+            <tbody className="divide-y divide-slate-800/40 text-base">
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-secondary-theme">
@@ -372,7 +372,7 @@ export function TransactionsPage() {
                       <td className="py-3 px-4 whitespace-nowrap text-secondary-theme">
                         <div>{formatDateBR(tx.settledDate || tx.dueDate)}</div>
                         {tx.competenceDate !== (tx.settledDate || tx.dueDate) && (
-                          <div className="text-[10px] text-muted-theme">
+                          <div className="text-base text-muted-theme">
                             Comp: {formatDateBR(tx.competenceDate)}
                           </div>
                         )}
@@ -408,7 +408,7 @@ export function TransactionsPage() {
                       </td>
                       <td className="py-3 px-4">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                          className={`px-2 py-0.5 rounded-full text-base font-medium ${
                             tx.status === 'settled'
                               ? 'bg-emerald-500/15 text-emerald-400'
                               : 'bg-amber-500/15 text-amber-400'
@@ -449,7 +449,7 @@ export function TransactionsPage() {
                               className="p-1.5 rounded-lg text-cyan-400 hover:bg-cyan-500/10 inline-flex items-center gap-0.5"
                             >
                               <Paperclip className="w-3.5 h-3.5" />
-                              <span className="text-[10px]">{attCount}</span>
+                              <span className="text-base">{attCount}</span>
                             </button>
                           )}
                           <button
@@ -478,7 +478,7 @@ export function TransactionsPage() {
         title="Novo Lançamento"
         subtitle="Suporta regime de caixa/competência, parcelamento, recorrência e anexos."
       >
-        <form onSubmit={(e) => void handleSave(e)} className="space-y-4 text-xs">
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-4 text-base">
           <div className="grid grid-cols-3 gap-2">
             {(['expense', 'income', 'transfer'] as TransactionType[]).map((t) => (
               <button
@@ -752,7 +752,7 @@ export function TransactionsPage() {
             .map((att) => (
               <div
                 key={att.id}
-                className="surface-elevated rounded-xl p-3 flex items-center justify-between gap-3 text-xs"
+                className="surface-elevated rounded-xl p-3 flex items-center justify-between gap-3 text-base"
               >
                 <div>
                   <p className="font-medium text-primary-theme">{att.fileName}</p>
