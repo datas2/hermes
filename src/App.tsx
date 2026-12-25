@@ -11,6 +11,8 @@ import { ReconciliationPage } from './pages/ReconciliationPage';
 import { MetricsPage } from './pages/MetricsPage';
 import { AccountsPage } from './pages/AccountsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { PartnersPage } from './pages/PartnersPage';
+import { BudgetPage } from './pages/BudgetPage';
 
 function HermesShell() {
   const { user, loading } = useAuth();
@@ -40,6 +42,8 @@ function HermesShell() {
       {activeTab === 'cashflow' && <CashFlowPage />}
       {activeTab === 'reconciliation' && <ReconciliationPage />}
       {activeTab === 'metrics' && <MetricsPage />}
+      {activeTab === 'budget' && <BudgetPage />}
+      {activeTab === 'partners' && <PartnersPage />}
       {activeTab === 'accounts' && <AccountsPage />}
       {activeTab === 'settings' && <SettingsPage />}
     </Layout>

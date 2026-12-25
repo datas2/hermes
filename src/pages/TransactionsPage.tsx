@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   CreditCard as CardIcon,
+  Download,
+  Lock,
   Paperclip,
   Plus,
   Repeat,
@@ -11,6 +13,7 @@ import {
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
+import { downloadCsvBR, formatCentsForCsv } from '../lib/csvExport';
 import {
   addDaysISO,
   addMonthsISO,
@@ -24,8 +27,11 @@ import { Modal } from '../components/Modal';
 import type { RecurrenceFrequency, Transaction, TransactionStatus, TransactionType } from '../types/finance';
 
 export function TransactionsPage() {
-  const { accounts, creditCards, categories, costCenters, transactions } = useFinanceData();
+  const { accounts, creditCards, categories, costCenters, transactions, partners, closedMonths } =
+    useFinanceData();
   const attachments = useLiveQuery(() => db.attachments.toArray(), [], []);
+  const closedSet = useMemo(() => new Set(closedMonths.map((c) => c.month)), [closedMonths]);
+  const [lockError, setLockError] = useState<string | null>(null);
 
   const [monthFilter, setMonthFilter] = useState(currentMonthISO());
   const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all');
@@ -47,6 +53,7 @@ export function TransactionsPage() {
   const [creditCardId, setCreditCardId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [costCenterId, setCostCenterId] = useState('');
+  const [partnerId, setPartnerId] = useState('');
   const [installments, setInstallments] = useState(1);
   const [recurrence, setRecurrence] = useState<RecurrenceFrequency>('none');
   const [recurrenceCount, setRecurrenceCount] = useState(12);
@@ -56,6 +63,7 @@ export function TransactionsPage() {
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const accMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const cardMap = useMemo(() => new Map(creditCards.map((c) => [c.id, c])), [creditCards]);
+  const partnerMap = useMemo(() => new Map(partners.map((p) => [p.id, p])), [partners]);
   const attCountByTx = useMemo(() => {
     const map = new Map<string, number>();
     for (const a of attachments) {
@@ -90,6 +98,7 @@ export function TransactionsPage() {
     setCreditCardId('');
     setCategoryId(categories.find((c) => c.type === 'expense')?.id || categories[0]?.id || '');
     setCostCenterId(costCenters[0]?.id || '');
+    setPartnerId('');
     setInstallments(1);
     setRecurrence('none');
     setRecurrenceCount(12);
@@ -113,6 +122,13 @@ export function TransactionsPage() {
     e.preventDefault();
     const totalCents = parseBRLInput(amountInput);
     if (!description.trim() || totalCents <= 0) return;
+
+    const targetMonth = dueDate.slice(0, 7);
+    if (closedSet.has(targetMonth)) {
+      setLockError(`O mês ${targetMonth} está fechado. Peça ao Admin para reabrir antes de lançar.`);
+      setModalOpen(false);
+      return;
+    }
 
     const now = new Date().toISOString();
     const chosenAccountId = accountId || accounts[0]?.id || '';
@@ -146,6 +162,7 @@ export function TransactionsPage() {
           invoiceMonth: creditCardId ? computeInvoiceMonth(instDue, creditCardId) : null,
           categoryId: chosenCategoryId,
           costCenterId: costCenterId || null,
+          partnerId: partnerId || null,
           installmentGroupId: groupId,
           installmentNumber: i + 1,
           installmentTotal: installments,
@@ -180,6 +197,7 @@ export function TransactionsPage() {
           invoiceMonth: creditCardId ? computeInvoiceMonth(nextDate, creditCardId) : null,
           categoryId: chosenCategoryId,
           costCenterId: costCenterId || null,
+          partnerId: partnerId || null,
           recurrenceFrequency: recurrence,
           recurrenceGroupId: groupId,
           notes: notes.trim() || undefined,
@@ -204,6 +222,7 @@ export function TransactionsPage() {
         invoiceMonth: creditCardId ? computeInvoiceMonth(dueDate, creditCardId) : null,
         categoryId: chosenCategoryId,
         costCenterId: costCenterId || null,
+        partnerId: partnerId || null,
         recurrenceFrequency: 'none',
         notes: notes.trim() || undefined,
         createdAt: now,
@@ -232,6 +251,11 @@ export function TransactionsPage() {
   };
 
   const handleSettle = async (tx: Transaction) => {
+    const m = (tx.settledDate || tx.dueDate).slice(0, 7);
+    if (closedSet.has(m) || closedSet.has(todayISO().slice(0, 7))) {
+      setLockError('Não é possível dar baixa em um mês fechado.');
+      return;
+    }
     await db.transactions.update(tx.id, {
       status: 'settled',
       settledDate: todayISO(),
@@ -239,9 +263,32 @@ export function TransactionsPage() {
     });
   };
 
-  const handleDelete = async (id: string) => {
-    await db.transactions.delete(id);
-    await db.attachments.where('transactionId').equals(id).delete();
+  const handleDelete = async (tx: Transaction) => {
+    const m = (tx.settledDate || tx.dueDate).slice(0, 7);
+    if (closedSet.has(m)) {
+      setLockError(`O mês ${m} está fechado e não permite exclusão.`);
+      return;
+    }
+    await db.transactions.delete(tx.id);
+    await db.attachments.where('transactionId').equals(tx.id).delete();
+  };
+
+  const handleExportCsv = () => {
+    downloadCsvBR(
+      `hermes-lancamentos-${monthFilter || 'todos'}.csv`,
+      ['Data', 'Competência', 'Tipo', 'Descrição', 'Parceiro', 'Categoria', 'Conta', 'Status', 'Valor'],
+      filtered.map((tx) => [
+        formatDateBR(tx.settledDate || tx.dueDate),
+        formatDateBR(tx.competenceDate),
+        tx.type === 'income' ? 'Entrada' : tx.type === 'expense' ? 'Saída' : 'Transferência',
+        tx.description,
+        tx.partnerId ? partnerMap.get(tx.partnerId)?.name || '' : '',
+        catMap.get(tx.categoryId)?.name || '',
+        accMap.get(tx.accountId)?.name || '',
+        tx.status === 'settled' ? 'Realizado' : 'Previsto',
+        formatCentsForCsv(tx.type === 'expense' ? -tx.amountCents : tx.amountCents)
+      ])
+    );
   };
 
   const handleDownloadAttachment = (att: { fileName: string; blob: Blob }) => {
@@ -306,15 +353,37 @@ export function TransactionsPage() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={openNewModal}
-          className="flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5 transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          Novo Lançamento
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 rounded-xl surface-elevated text-emerald-400 font-semibold text-base px-3.5 py-2.5"
+          >
+            <Download className="w-4 h-4" />
+            Exportar CSV
+          </button>
+          <button
+            type="button"
+            onClick={openNewModal}
+            className="flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5 transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            Novo Lançamento
+          </button>
+        </div>
       </div>
+
+      {lockError && (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 flex items-center justify-between gap-3 text-base text-amber-300">
+          <span className="flex items-center gap-2">
+            <Lock className="w-4 h-4 text-amber-400" />
+            {lockError}
+          </span>
+          <button type="button" onClick={() => setLockError(null)} className="underline">
+            Fechar
+          </button>
+        </div>
+      )}
 
       {/* Summary Bar */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -384,6 +453,11 @@ export function TransactionsPage() {
                             <Repeat className="w-3 h-3 text-cyan-400" />
                           )}
                         </div>
+                        {tx.partnerId && partnerMap.get(tx.partnerId) && (
+                          <div className="text-muted-theme">
+                            {partnerMap.get(tx.partnerId)?.name}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <span className="inline-flex items-center gap-1.5 text-secondary-theme">
@@ -454,7 +528,7 @@ export function TransactionsPage() {
                           )}
                           <button
                             type="button"
-                            onClick={() => void handleDelete(tx.id)}
+                            onClick={() => void handleDelete(tx)}
                             title="Excluir"
                             className="p-1.5 rounded-lg text-secondary-theme hover:text-rose-400 hover:bg-rose-500/10"
                           >
@@ -595,6 +669,24 @@ export function TransactionsPage() {
                     {costCenters.map((cc) => (
                       <option key={cc.id} value={cc.id}>
                         {cc.code} — {cc.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-secondary-theme mb-1">
+                    Cliente / Fornecedor (opcional)
+                  </label>
+                  <select
+                    value={partnerId}
+                    onChange={(e) => setPartnerId(e.target.value)}
+                    className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                  >
+                    <option value="">Sem parceiro vinculado</option>
+                    {partners.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
                       </option>
                     ))}
                   </select>

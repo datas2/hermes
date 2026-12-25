@@ -10,9 +10,10 @@ import {
   ResponsiveContainer,
   Legend
 } from 'recharts';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Download, Printer } from 'lucide-react';
 import { useFinanceData } from '../db/hooks';
 import { buildCashFlowSeries } from '../lib/cashflow';
+import { downloadCsvBR, formatCentsForCsv } from '../lib/csvExport';
 import {
   addMonthsISO,
   currentMonthISO,
@@ -55,10 +56,34 @@ export function CashFlowPage() {
     'Saldo Projetado': b.runningProjectedBalanceCents / 100
   }));
 
+  const handleExportCsv = () => {
+    downloadCsvBR(
+      `hermes-fluxo-caixa-${granularity}-${selectedMonth}.csv`,
+      [
+        'Período',
+        'Entradas Realizadas',
+        'Saídas Realizadas',
+        'Entradas Previstas',
+        'Saídas Previstas',
+        'Saldo Realizado',
+        'Saldo Projetado'
+      ],
+      series.map((b) => [
+        granularity === 'month' ? formatMonthBR(b.period) : formatDateBR(b.period),
+        formatCentsForCsv(b.realizedIncomeCents),
+        formatCentsForCsv(b.realizedExpenseCents),
+        formatCentsForCsv(b.projectedIncomeCents),
+        formatCentsForCsv(b.projectedExpenseCents),
+        formatCentsForCsv(b.runningRealizedBalanceCents),
+        formatCentsForCsv(b.runningProjectedBalanceCents)
+      ])
+    );
+  };
+
   return (
     <div className="space-y-5">
       {/* Controls */}
-      <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 no-print">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -84,7 +109,7 @@ export function CashFlowPage() {
           </button>
         </div>
 
-        <div className="flex items-center gap-2 text-base">
+        <div className="flex flex-wrap items-center gap-2 text-base">
           <span className="text-secondary-theme">Mês referência:</span>
           <input
             type="month"
@@ -92,6 +117,22 @@ export function CashFlowPage() {
             onChange={(e) => setSelectedMonth(e.target.value)}
             className="surface-elevated rounded-xl px-3 py-2 text-primary-theme"
           />
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 rounded-xl surface-elevated text-emerald-400 font-semibold px-3 py-2"
+          >
+            <Download className="w-4 h-4" />
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-xl surface-elevated text-cyan-400 font-semibold px-3 py-2"
+          >
+            <Printer className="w-4 h-4" />
+            PDF
+          </button>
         </div>
       </div>
 

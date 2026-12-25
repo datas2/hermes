@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
+  Download,
   HelpCircle,
   PencilLine,
+  Printer,
   ShieldAlert,
   TrendingUp
 } from 'lucide-react';
@@ -20,6 +22,8 @@ import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { computeTotalCashBalanceCents } from '../lib/cashflow';
 import { computeDreSummary, computeFundamentalIndicators, type FundamentalMetric } from '../lib/metrics';
+import { computeMpmeExtraMetrics, computePmrPmp, type MpmeExtraMetric } from '../lib/mpmeAnalytics';
+import { downloadCsvBR, formatCentsForCsv } from '../lib/csvExport';
 import {
   addMonthsISO,
   currentMonthISO,
@@ -30,10 +34,12 @@ import {
 import { Modal } from '../components/Modal';
 
 export function MetricsPage() {
-  const { accounts, categories, transactions, snapshots } = useFinanceData();
+  const { accounts, categories, costCenters, transactions, snapshots, financeSettings } =
+    useFinanceData();
   const [selectedMonth, setSelectedMonth] = useState(currentMonthISO());
   const [windowMonths, setWindowMonths] = useState<1 | 3 | 12>(1);
   const [basis, setBasis] = useState<'competence' | 'cash'>('competence');
+  const [costCenterId, setCostCenterId] = useState('');
   const [snapshotModalOpen, setSnapshotModalOpen] = useState(false);
   const [activeFormulaId, setActiveFormulaId] = useState<string | null>(null);
 
@@ -49,6 +55,12 @@ export function MetricsPage() {
     );
   }, [selectedMonth, windowMonths]);
 
+  const previousPeriodMonthsList = useMemo(() => {
+    return Array.from({ length: windowMonths }, (_, i) =>
+      addMonthsISO(`${selectedMonth}-01`, i - windowMonths * 2 + 1).slice(0, 7)
+    );
+  }, [selectedMonth, windowMonths]);
+
   const dre = useMemo(
     () =>
       computeDreSummary(
@@ -56,9 +68,23 @@ export function MetricsPage() {
         categories,
         periodMonthsList,
         basis,
-        windowMonths === 1 ? formatMonthBR(selectedMonth) : `Últimos ${windowMonths} meses`
+        windowMonths === 1 ? formatMonthBR(selectedMonth) : `Últimos ${windowMonths} meses`,
+        costCenterId || undefined
       ),
-    [transactions, categories, periodMonthsList, basis, windowMonths, selectedMonth]
+    [transactions, categories, periodMonthsList, basis, windowMonths, selectedMonth, costCenterId]
+  );
+
+  const previousDre = useMemo(
+    () =>
+      computeDreSummary(
+        transactions,
+        categories,
+        previousPeriodMonthsList,
+        basis,
+        '',
+        costCenterId || undefined
+      ),
+    [transactions, categories, previousPeriodMonthsList, basis, costCenterId]
   );
 
   const cashBalanceCents = useMemo(
@@ -77,6 +103,21 @@ export function MetricsPage() {
   const indicators = useMemo(
     () => computeFundamentalIndicators(dre, currentSnapshot, cashBalanceCents, windowMonths),
     [dre, currentSnapshot, cashBalanceCents, windowMonths]
+  );
+
+  const pmrPmp = useMemo(() => computePmrPmp(transactions), [transactions]);
+  const mpmeIndicators = useMemo(
+    () =>
+      computeMpmeExtraMetrics(
+        dre,
+        previousDre,
+        cashBalanceCents,
+        windowMonths,
+        financeSettings?.emergencyReserveMonths ?? 6,
+        currentSnapshot,
+        pmrPmp
+      ),
+    [dre, previousDre, cashBalanceCents, windowMonths, financeSettings, currentSnapshot, pmrPmp]
   );
 
   // Histórico dos últimos 6 meses para o gráfico estilo Status Invest
@@ -140,58 +181,82 @@ export function MetricsPage() {
     }
   };
 
-  const renderGroup = (title: string, group: FundamentalMetric['group']) => {
-    const items = indicators.filter((i) => i.group === group);
-    return (
-      <div className="space-y-3">
-        <h3 className="text-base font-bold uppercase tracking-wider text-secondary-theme">{title}</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {items.map((metric) => {
-            const badge = healthBadge(metric.health);
-            const showInfo = activeFormulaId === metric.id;
-            return (
-              <div key={metric.id} className="surface-card rounded-2xl p-5 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-base font-medium text-secondary-theme flex items-center gap-1.5">
-                      {metric.label}
-                      <button
-                        type="button"
-                        onClick={() => setActiveFormulaId(showInfo ? null : metric.id)}
-                        className="text-muted-theme hover:text-cyan-400"
-                        title="Ver fórmula e explicação"
-                      >
-                        <HelpCircle className="w-3.5 h-3.5" />
-                      </button>
-                    </span>
-                    <span className={`text-base font-semibold px-2 py-0.5 rounded-full border ${badge.cls}`}>
-                      {badge.label}
-                    </span>
-                  </div>
-                  <p className="text-2xl font-bold text-primary-theme mt-2">{metric.formatted}</p>
-                  <p className="text-base text-muted-theme mt-1">{metric.benchmark}</p>
+  const renderMetricCards = (
+    title: string,
+    items: Array<FundamentalMetric | MpmeExtraMetric>
+  ) => (
+    <div className="space-y-3">
+      <h3 className="text-base font-bold uppercase tracking-wider text-secondary-theme">{title}</h3>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {items.map((metric) => {
+          const badge = healthBadge(metric.health);
+          const showInfo = activeFormulaId === metric.id;
+          return (
+            <div key={metric.id} className="surface-card rounded-2xl p-5 flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-base font-medium text-secondary-theme flex items-center gap-1.5">
+                    {metric.label}
+                    <button
+                      type="button"
+                      onClick={() => setActiveFormulaId(showInfo ? null : metric.id)}
+                      className="text-muted-theme hover:text-cyan-400"
+                      title="Ver fórmula e explicação"
+                    >
+                      <HelpCircle className="w-4 h-4" />
+                    </button>
+                  </span>
+                  <span className={`text-base font-semibold px-2 py-0.5 rounded-full border ${badge.cls}`}>
+                    {badge.label}
+                  </span>
                 </div>
-
-                {showInfo && (
-                  <div className="mt-3 pt-3 border-t border-theme text-base space-y-1 text-secondary-theme">
-                    <p>
-                      <strong className="text-cyan-400">Fórmula:</strong> {metric.formula}
-                    </p>
-                    <p>{metric.description}</p>
-                  </div>
-                )}
+                <p className="text-2xl font-bold text-primary-theme mt-2">{metric.formatted}</p>
+                <p className="text-base text-muted-theme mt-1">{metric.benchmark}</p>
               </div>
-            );
-          })}
-        </div>
+
+              {showInfo && (
+                <div className="mt-3 pt-3 border-t border-theme text-base space-y-1 text-secondary-theme">
+                  <p>
+                    <strong className="text-cyan-400">Fórmula:</strong> {metric.formula}
+                  </p>
+                  <p>{metric.description}</p>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
+    </div>
+  );
+
+  const renderGroup = (title: string, group: FundamentalMetric['group']) =>
+    renderMetricCards(
+      title,
+      indicators.filter((i) => i.group === group)
+    );
+
+  const handleExportDreCsv = () => {
+    downloadCsvBR(
+      `hermes-dre-${selectedMonth}.csv`,
+      ['Linha DRE', `Valor (${dre.periodLabel})`],
+      [
+        ['(+) Receita Bruta', formatCentsForCsv(dre.receitaBrutaCents)],
+        ['(-) Deduções e Impostos', formatCentsForCsv(-dre.deducoesImpostosCents)],
+        ['(=) Receita Líquida', formatCentsForCsv(dre.receitaLiquidaCents)],
+        ['(-) Custos Variáveis / CMV', formatCentsForCsv(-dre.custosVariaveisCents)],
+        ['(=) Lucro Bruto', formatCentsForCsv(dre.lucroBrutoCents)],
+        ['(-) Despesas Operacionais', formatCentsForCsv(-dre.despesasOperacionaisCents)],
+        ['(=) EBITDA', formatCentsForCsv(dre.ebitdaCents)],
+        ['(+/-) Resultado Financeiro', formatCentsForCsv(dre.resultadoFinanceiroCents)],
+        ['(=) Lucro Líquido', formatCentsForCsv(dre.lucroLiquidoCents)]
+      ]
     );
   };
 
   return (
     <div className="space-y-6">
       {/* Header Controls */}
-      <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 no-print">
         <div className="flex flex-wrap items-center gap-2.5 text-base">
           <input
             type="month"
@@ -216,16 +281,46 @@ export function MetricsPage() {
             <option value="competence">Regime de Competência</option>
             <option value="cash">Regime de Caixa</option>
           </select>
+          <select
+            value={costCenterId}
+            onChange={(e) => setCostCenterId(e.target.value)}
+            className="surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+          >
+            <option value="">Todos os Centros de Custo</option>
+            {costCenters.map((cc) => (
+              <option key={cc.id} value={cc.id}>
+                {cc.code} — {cc.name}
+              </option>
+            ))}
+          </select>
         </div>
 
-        <button
-          type="button"
-          onClick={openSnapshotModal}
-          className="inline-flex items-center gap-2 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 hover:bg-cyan-500/25 font-semibold text-base px-4 py-2.5 transition-colors"
-        >
-          <PencilLine className="w-4 h-4" />
-          Snapshot Patrimonial ({formatMonthBR(selectedMonth)})
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportDreCsv}
+            className="inline-flex items-center gap-1.5 rounded-xl surface-elevated text-emerald-400 font-semibold text-base px-3 py-2.5"
+          >
+            <Download className="w-4 h-4" />
+            DRE CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-xl surface-elevated text-cyan-400 font-semibold text-base px-3 py-2.5"
+          >
+            <Printer className="w-4 h-4" />
+            PDF
+          </button>
+          <button
+            type="button"
+            onClick={openSnapshotModal}
+            className="inline-flex items-center gap-2 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 hover:bg-cyan-500/25 font-semibold text-base px-4 py-2.5 transition-colors"
+          >
+            <PencilLine className="w-4 h-4" />
+            Snapshot Patrimonial ({formatMonthBR(selectedMonth)})
+          </button>
+        </div>
       </div>
 
       {!currentSnapshot && (
@@ -252,6 +347,14 @@ export function MetricsPage() {
       {renderGroup('Indicadores de Eficiência', 'eficiencia')}
       {renderGroup('Indicadores de Rentabilidade', 'rentabilidade')}
       {renderGroup('Indicadores de Endividamento & Liquidez', 'endividamento')}
+      {renderMetricCards(
+        'Sobrevivência, Caixa & Ciclo Financeiro (MPME)',
+        mpmeIndicators.filter((i) => i.group === 'sobrevivencia')
+      )}
+      {renderMetricCards(
+        'Crescimento & Distribuição aos Sócios',
+        mpmeIndicators.filter((i) => i.group === 'crescimento')
+      )}
 
       {/* Historical Margins Chart + DRE */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

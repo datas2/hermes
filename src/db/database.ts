@@ -3,10 +3,14 @@ import type {
   Attachment,
   BalanceSheetSnapshot,
   BankAccount,
+  BudgetItem,
   Category,
+  ClosedMonth,
   CostCenter,
   CreditCard,
+  FinanceSettings,
   OfxImport,
+  Partner,
   Transaction
 } from '../types/finance';
 
@@ -19,6 +23,10 @@ export class HermesDB extends Dexie {
   attachments!: Table<Attachment, string>;
   ofxImports!: Table<OfxImport, string>;
   snapshots!: Table<BalanceSheetSnapshot, string>;
+  partners!: Table<Partner, string>;
+  budgets!: Table<BudgetItem, string>;
+  closedMonths!: Table<ClosedMonth, string>;
+  financeSettings!: Table<FinanceSettings, string>;
 
   constructor() {
     super('hermes_finance_db');
@@ -32,6 +40,21 @@ export class HermesDB extends Dexie {
       attachments: 'id, transactionId, createdAt',
       ofxImports: 'id, accountId, createdAt',
       snapshots: 'id, &month, updatedAt'
+    });
+    this.version(2).stores({
+      accounts: 'id, name, type, active, updatedAt',
+      creditCards: 'id, name, accountId, active, updatedAt',
+      categories: 'id, name, dreGroup, type, active, updatedAt',
+      costCenters: 'id, name, code, active, updatedAt',
+      transactions:
+        'id, type, status, competenceDate, dueDate, settledDate, accountId, destinationAccountId, creditCardId, invoiceMonth, categoryId, costCenterId, partnerId, installmentGroupId, recurrenceGroupId, ofxFitId, ofxImportId, updatedAt',
+      attachments: 'id, transactionId, createdAt',
+      ofxImports: 'id, accountId, createdAt',
+      snapshots: 'id, &month, updatedAt',
+      partners: 'id, name, role, document, active, updatedAt',
+      budgets: 'id, month, categoryId, costCenterId, updatedAt',
+      closedMonths: 'month, closedAt',
+      financeSettings: 'id'
     });
   }
 }
@@ -229,7 +252,7 @@ interface SerializedAttachment {
 }
 
 export interface HermesBackupPayload {
-  version: 1;
+  version: 1 | 2;
   exportedAt: string;
   accounts: BankAccount[];
   creditCards: CreditCard[];
@@ -239,6 +262,10 @@ export interface HermesBackupPayload {
   attachments: SerializedAttachment[];
   ofxImports: OfxImport[];
   snapshots: BalanceSheetSnapshot[];
+  partners?: Partner[];
+  budgets?: BudgetItem[];
+  closedMonths?: ClosedMonth[];
+  financeSettings?: FinanceSettings;
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -262,17 +289,33 @@ function dataUrlToBlob(dataUrl: string, mimeType: string): Blob {
 }
 
 export async function exportBackupJson(): Promise<string> {
-  const [accounts, creditCards, categories, costCenters, transactions, attachments, ofxImports, snapshots] =
-    await Promise.all([
-      db.accounts.toArray(),
-      db.creditCards.toArray(),
-      db.categories.toArray(),
-      db.costCenters.toArray(),
-      db.transactions.toArray(),
-      db.attachments.toArray(),
-      db.ofxImports.toArray(),
-      db.snapshots.toArray()
-    ]);
+  const [
+    accounts,
+    creditCards,
+    categories,
+    costCenters,
+    transactions,
+    attachments,
+    ofxImports,
+    snapshots,
+    partners,
+    budgets,
+    closedMonths,
+    financeSettings
+  ] = await Promise.all([
+    db.accounts.toArray(),
+    db.creditCards.toArray(),
+    db.categories.toArray(),
+    db.costCenters.toArray(),
+    db.transactions.toArray(),
+    db.attachments.toArray(),
+    db.ofxImports.toArray(),
+    db.snapshots.toArray(),
+    db.partners.toArray(),
+    db.budgets.toArray(),
+    db.closedMonths.toArray(),
+    db.financeSettings.get('default')
+  ]);
 
   const serializedAttachments: SerializedAttachment[] = await Promise.all(
     attachments.map(async (att) => ({
@@ -287,7 +330,7 @@ export async function exportBackupJson(): Promise<string> {
   );
 
   const payload: HermesBackupPayload = {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     accounts,
     creditCards,
@@ -296,7 +339,11 @@ export async function exportBackupJson(): Promise<string> {
     transactions,
     attachments: serializedAttachments,
     ofxImports,
-    snapshots
+    snapshots,
+    partners,
+    budgets,
+    closedMonths,
+    financeSettings
   };
 
   return JSON.stringify(payload, null, 2);
@@ -304,7 +351,7 @@ export async function exportBackupJson(): Promise<string> {
 
 export async function importBackupJson(jsonText: string): Promise<{ counts: Record<string, number> }> {
   const parsed = JSON.parse(jsonText) as HermesBackupPayload;
-  if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.transactions)) {
+  if (!parsed || (parsed.version !== 1 && parsed.version !== 2) || !Array.isArray(parsed.transactions)) {
     throw new Error('Arquivo de backup inválido ou incompatível.');
   }
 
@@ -328,7 +375,11 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       db.transactions,
       db.attachments,
       db.ofxImports,
-      db.snapshots
+      db.snapshots,
+      db.partners,
+      db.budgets,
+      db.closedMonths,
+      db.financeSettings
     ],
     async () => {
       await Promise.all([
@@ -339,7 +390,11 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
         db.transactions.clear(),
         db.attachments.clear(),
         db.ofxImports.clear(),
-        db.snapshots.clear()
+        db.snapshots.clear(),
+        db.partners.clear(),
+        db.budgets.clear(),
+        db.closedMonths.clear(),
+        db.financeSettings.clear()
       ]);
 
       if (parsed.accounts?.length) await db.accounts.bulkPut(parsed.accounts);
@@ -350,6 +405,10 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       if (restoredAttachments.length) await db.attachments.bulkPut(restoredAttachments);
       if (parsed.ofxImports?.length) await db.ofxImports.bulkPut(parsed.ofxImports);
       if (parsed.snapshots?.length) await db.snapshots.bulkPut(parsed.snapshots);
+      if (parsed.partners?.length) await db.partners.bulkPut(parsed.partners);
+      if (parsed.budgets?.length) await db.budgets.bulkPut(parsed.budgets);
+      if (parsed.closedMonths?.length) await db.closedMonths.bulkPut(parsed.closedMonths);
+      if (parsed.financeSettings) await db.financeSettings.put(parsed.financeSettings);
     }
   );
 

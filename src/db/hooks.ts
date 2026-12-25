@@ -13,6 +13,10 @@ export function useFinanceData() {
   );
   const snapshots = useLiveQuery(() => db.snapshots.orderBy('month').toArray(), [], []);
   const ofxImports = useLiveQuery(() => db.ofxImports.orderBy('createdAt').reverse().toArray(), [], []);
+  const partners = useLiveQuery(() => db.partners.orderBy('name').toArray(), [], []);
+  const budgets = useLiveQuery(() => db.budgets.toArray(), [], []);
+  const closedMonths = useLiveQuery(() => db.closedMonths.toArray(), [], []);
+  const financeSettings = useLiveQuery(() => db.financeSettings.get('default'), [], undefined);
 
   return {
     accounts,
@@ -21,6 +25,10 @@ export function useFinanceData() {
     costCenters,
     transactions,
     snapshots,
-    ofxImports
+    ofxImports,
+    partners,
+    budgets,
+    closedMonths,
+    financeSettings
   };
 }

@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
-import { Download, FolderTree, Plus, Tags, Upload } from 'lucide-react';
+import { Download, FolderTree, Lock, Plus, ShieldCheck, Tags, Unlock, Upload } from 'lucide-react';
 import { db, exportBackupJson, importBackupJson } from '../db/database';
 import { useFinanceData } from '../db/hooks';
+import { useAuth } from '../contexts/AuthContext';
+import { currentMonthISO, formatDateBR, formatMonthBR } from '../lib/format';
 import type { DreGroup } from '../types/finance';
 
 const DRE_GROUP_LABELS: Record<DreGroup, string> = {
@@ -15,8 +17,13 @@ const DRE_GROUP_LABELS: Record<DreGroup, string> = {
 };
 
 export function SettingsPage() {
-  const { categories, costCenters } = useFinanceData();
+  const { user } = useAuth();
+  const { categories, costCenters, closedMonths, financeSettings } = useFinanceData();
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [monthToClose, setMonthToClose] = useState(currentMonthISO());
+  const [reserveMonths, setReserveMonths] = useState(
+    () => financeSettings?.emergencyReserveMonths ?? 6
+  );
 
   const [newCatName, setNewCatName] = useState('');
   const [newCatGroup, setNewCatGroup] = useState<DreGroup>('despesas_operacionais');
@@ -84,6 +91,36 @@ export function SettingsPage() {
     setNewCcCode('');
   };
 
+  const handleCloseMonth = async () => {
+    const exists = closedMonths.some((c) => c.month === monthToClose);
+    if (exists) return;
+    await db.closedMonths.put({
+      month: monthToClose,
+      closedBy: user?.email || 'sistema',
+      closedAt: new Date().toISOString()
+    });
+    setStatusMessage(`Mês ${formatMonthBR(monthToClose)} fechado com sucesso.`);
+  };
+
+  const handleReopenMonth = async (month: string) => {
+    if (user?.role !== 'admin') {
+      setStatusMessage('Apenas usuários Admin podem reabrir um mês fechado.');
+      return;
+    }
+    await db.closedMonths.delete(month);
+    setStatusMessage(`Mês ${formatMonthBR(month)} reaberto.`);
+  };
+
+  const handleSaveReserveMonths = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await db.financeSettings.put({
+      id: 'default',
+      emergencyReserveMonths: Math.max(1, Math.min(24, reserveMonths)),
+      updatedAt: new Date().toISOString()
+    });
+    setStatusMessage('Meta de reserva de emergência atualizada.');
+  };
+
   return (
     <div className="space-y-6">
       {/* Backup & Restore */}
@@ -120,6 +157,109 @@ export function SettingsPage() {
             {statusMessage}
           </p>
         )}
+      </div>
+
+      {/* Fechamento Mensal & Meta Reserva */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="surface-card rounded-2xl p-5 space-y-4">
+          <div>
+            <h3 className="text-base font-semibold text-primary-theme flex items-center gap-2">
+              <Lock className="w-4 h-4 text-amber-400" />
+              Fechamento Mensal (Trava de Período)
+            </h3>
+            <p className="text-base text-secondary-theme mt-1">
+              Bloqueia criação, edição, baixa ou conciliação em meses fechados. Apenas{' '}
+              <strong>Admin</strong> pode reabrir.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="month"
+              value={monthToClose}
+              onChange={(e) => setMonthToClose(e.target.value)}
+              className="surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
+            />
+            <button
+              type="button"
+              onClick={() => void handleCloseMonth()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold text-base px-4 py-2"
+            >
+              <Lock className="w-4 h-4" />
+              Fechar Mês
+            </button>
+          </div>
+
+          <div className="space-y-2 max-h-48 overflow-y-auto">
+            {closedMonths.length === 0 ? (
+              <p className="text-base text-muted-theme">Nenhum mês fechado.</p>
+            ) : (
+              closedMonths
+                .slice()
+                .sort((a, b) => b.month.localeCompare(a.month))
+                .map((cm) => (
+                  <div
+                    key={cm.month}
+                    className="surface-elevated rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-base"
+                  >
+                    <div>
+                      <span className="font-semibold text-primary-theme">
+                        {formatMonthBR(cm.month)}
+                      </span>
+                      <span className="text-muted-theme ml-2">
+                        por {cm.closedBy} em {formatDateBR(cm.closedAt)}
+                      </span>
+                    </div>
+                    {user?.role === 'admin' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleReopenMonth(cm.month)}
+                        className="inline-flex items-center gap-1 text-cyan-400 hover:underline font-medium"
+                      >
+                        <Unlock className="w-4 h-4" />
+                        Reabrir
+                      </button>
+                    )}
+                  </div>
+                ))
+            )}
+          </div>
+        </div>
+
+        <div className="surface-card rounded-2xl p-5 space-y-4">
+          <div>
+            <h3 className="text-base font-semibold text-primary-theme flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              Calibração de Métricas MPME
+            </h3>
+            <p className="text-base text-secondary-theme mt-1">
+              Defina quantos meses de despesas operacionais representam uma Reserva de Emergência
+              saudável para o seu negócio.
+            </p>
+          </div>
+
+          <form onSubmit={(e) => void handleSaveReserveMonths(e)} className="flex flex-wrap items-end gap-3">
+            <div>
+              <label className="block text-base text-secondary-theme mb-1">
+                Meta de Reserva (meses)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={24}
+                value={reserveMonths}
+                onChange={(e) => setReserveMonths(Number(e.target.value) || 6)}
+                className="w-32 surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
+              />
+            </div>
+            <button
+              type="submit"
+              className="rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2"
+            >
+              Salvar Meta
+            </button>
+          </form>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

@@ -18,11 +18,14 @@ interface RowActionState {
   mode: 'match' | 'create' | 'transfer' | 'ignore';
   categoryId: string;
   destinationAccountId: string;
+  partnerId: string;
   resolved?: boolean;
 }
 
 export function ReconciliationPage() {
-  const { accounts, categories, transactions, ofxImports } = useFinanceData();
+  const { accounts, categories, transactions, ofxImports, partners, closedMonths } =
+    useFinanceData();
+  const closedSet = new Set(closedMonths.map((c) => c.month));
   const [selectedAccountId, setSelectedAccountId] = useState(() => accounts[0]?.id || 'acc-principal');
   const [parsedOfx, setParsedOfx] = useState<ParsedOfx | null>(null);
   const [fileName, setFileName] = useState('');
@@ -55,6 +58,7 @@ export function ReconciliationPage() {
               : 'create',
         categoryId: item.ofx.amountCents > 0 ? defaultIncomeCat : defaultExpenseCat,
         destinationAccountId: otherAcc,
+        partnerId: '',
         resolved: item.status === 'duplicate'
       };
     }
@@ -86,6 +90,12 @@ export function ReconciliationPage() {
     for (const item of candidates) {
       const state = rowStates[item.ofx.fitId];
       if (!state || state.mode === 'ignore' || item.status === 'duplicate') continue;
+      if (closedSet.has(item.ofx.date.slice(0, 7))) {
+        setImportSummary(
+          `Conciliação bloqueada: o mês ${item.ofx.date.slice(0, 7)} está fechado.`
+        );
+        return;
+      }
 
       if (state.mode === 'match' && item.suggestedTransaction) {
         await db.transactions.update(item.suggestedTransaction.id, {
@@ -108,6 +118,7 @@ export function ReconciliationPage() {
           settledDate: item.ofx.date,
           accountId: accId,
           categoryId: state.categoryId,
+          partnerId: state.partnerId || null,
           ofxFitId: item.ofx.fitId,
           ofxImportId: importId,
           createdAt: now,
@@ -311,21 +322,37 @@ export function ReconciliationPage() {
                             </select>
 
                             {state.mode === 'create' && (
-                              <select
-                                value={state.categoryId}
-                                onChange={(e) =>
-                                  updateRowState(item.ofx.fitId, { categoryId: e.target.value })
-                                }
-                                className="surface-elevated rounded-lg px-2 py-1 text-primary-theme max-w-44"
-                              >
-                                {categories
-                                  .filter((c) => c.dreGroup !== 'transferencia')
-                                  .map((c) => (
-                                    <option key={c.id} value={c.id}>
-                                      {c.name}
+                              <>
+                                <select
+                                  value={state.categoryId}
+                                  onChange={(e) =>
+                                    updateRowState(item.ofx.fitId, { categoryId: e.target.value })
+                                  }
+                                  className="surface-elevated rounded-lg px-2 py-1 text-primary-theme max-w-44"
+                                >
+                                  {categories
+                                    .filter((c) => c.dreGroup !== 'transferencia')
+                                    .map((c) => (
+                                      <option key={c.id} value={c.id}>
+                                        {c.name}
+                                      </option>
+                                    ))}
+                                </select>
+                                <select
+                                  value={state.partnerId}
+                                  onChange={(e) =>
+                                    updateRowState(item.ofx.fitId, { partnerId: e.target.value })
+                                  }
+                                  className="surface-elevated rounded-lg px-2 py-1 text-primary-theme max-w-40"
+                                >
+                                  <option value="">Sem parceiro</option>
+                                  {partners.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.name}
                                     </option>
                                   ))}
-                              </select>
+                                </select>
+                              </>
                             )}
 
                             {state.mode === 'transfer' && (

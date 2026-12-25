@@ -83,6 +83,7 @@ export interface Transaction {
   invoiceMonth?: string | null; // YYYY-MM da fatura do cartão
   categoryId: string;
   costCenterId?: string | null;
+  partnerId?: string | null;
   installmentGroupId?: string | null;
   installmentNumber?: number | null;
   installmentTotal?: number | null;
@@ -129,5 +130,42 @@ export interface BalanceSheetSnapshot {
   currentLiabilitiesCents: number; // Passivo Circulante
   notes?: string;
   createdAt: string;
+  updatedAt: string;
+}
+
+export type PartnerRole = 'customer' | 'supplier' | 'both';
+
+export interface Partner {
+  id: string;
+  name: string;
+  role: PartnerRole;
+  document?: string; // CPF/CNPJ
+  email?: string;
+  phone?: string;
+  notes?: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BudgetItem {
+  id: string;
+  month: string; // YYYY-MM
+  categoryId: string;
+  costCenterId?: string | null;
+  targetCents: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClosedMonth {
+  month: string; // YYYY-MM (primary key)
+  closedBy: string;
+  closedAt: string;
+}
+
+export interface FinanceSettings {
+  id: string; // 'default'
+  emergencyReserveMonths: number;
   updatedAt: string;
 }
