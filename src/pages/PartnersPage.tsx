@@ -28,6 +28,7 @@ export function PartnersPage() {
   const [streetNumber, setStreetNumber] = useState('');
   const [city, setCity] = useState('');
   const [stateUf, setStateUf] = useState('');
+  const [country, setCountry] = useState('Brasil');
 
   const filtered = useMemo(() => {
     return partners.filter((p) => {
@@ -87,6 +88,7 @@ export function PartnersPage() {
       streetNumber: streetNumber.trim() || undefined,
       city: cleanCity,
       state: cleanState,
+      country: country.trim() || 'Brasil',
       lat: coords?.lat,
       lng: coords?.lng,
       updatedAt: now
@@ -113,6 +115,7 @@ export function PartnersPage() {
     setStreetNumber('');
     setCity('');
     setStateUf('');
+    setCountry('Brasil');
     setModalOpen(false);
   };
 
@@ -218,6 +221,7 @@ export function PartnersPage() {
             setStreetNumber('');
             setCity('');
             setStateUf('');
+            setCountry('Brasil');
             setModalOpen(true);
           }}
           className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5"
@@ -285,6 +289,7 @@ export function PartnersPage() {
                           setStreetNumber(p.streetNumber || '');
                           setCity(p.city || '');
                           setStateUf(p.state || '');
+                          setCountry(p.country || 'Brasil');
                           setModalOpen(true);
                         }}
                         className="p-1.5 rounded-lg text-secondary-theme hover:text-cyan-400 hover:bg-cyan-500/10 mr-1"
@@ -412,6 +417,15 @@ export function PartnersPage() {
               />
             </div>
             <div>
+              <label className="block text-secondary-theme mb-1">País</label>
+              <input
+                type="text"
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div className="sm:col-span-2">
               <label className="block text-secondary-theme mb-1">Logradouro &amp; Número</label>
               <div className="flex gap-2">
                 <input

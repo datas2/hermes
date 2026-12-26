@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Plus, Rocket, Trash2 } from 'lucide-react';
+import { CheckCircle2, Clock, Plus, Rocket, Trash2 } from 'lucide-react';
 import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { addDaysISO, formatDateBR, todayISO } from '../lib/format';
@@ -15,11 +15,13 @@ const DEFAULT_STEPS = [
 ];
 
 export function OnboardingPage() {
-  const { onboardings, partners } = useFinanceData();
+  const { onboardings, partners, employees } = useFinanceData();
   const today = todayISO();
   const [modalOpen, setModalOpen] = useState(false);
   const [partnerId, setPartnerId] = useState('');
   const [title, setTitle] = useState('Implantação 30 Dias');
+  const [assignee, setAssignee] = useState('');
+  const [hoursSpent, setHoursSpent] = useState(0);
   const [targetDate, setTargetDate] = useState(addDaysISO(today, 30));
 
   const customers = useMemo(() => partners.filter((p) => p.role !== 'supplier'), [partners]);
@@ -33,6 +35,8 @@ export function OnboardingPage() {
       id: crypto.randomUUID(),
       partnerId,
       title: title.trim(),
+      assignee: assignee.trim() || undefined,
+      hoursSpent,
       steps: DEFAULT_STEPS.map((label) => ({
         id: crypto.randomUUID(),
         label,
@@ -74,6 +78,8 @@ export function OnboardingPage() {
           type="button"
           onClick={() => {
             setPartnerId(customers[0]?.id || '');
+            setAssignee(employees[0]?.name || '');
+            setHoursSpent(0);
             setModalOpen(true);
           }}
           className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-base px-4 py-2.5"
@@ -101,6 +107,7 @@ export function OnboardingPage() {
                     <p className="font-bold text-primary-theme">{p?.name || 'Cliente'}</p>
                     <p className="text-secondary-theme">
                       {ob.title} • Meta: {formatDateBR(ob.targetDate)}
+                      {ob.assignee ? ` • Resp.: ${ob.assignee}` : ''}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -143,6 +150,25 @@ export function OnboardingPage() {
                       </span>
                     </label>
                   ))}
+                </div>
+
+                <div className="flex items-center justify-between pt-1 border-t border-theme">
+                  <span className="text-muted-theme inline-flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5" />
+                    {ob.hoursSpent || 0}h gastas
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void db.onboardings.update(ob.id, {
+                        hoursSpent: (ob.hoursSpent || 0) + 1,
+                        updatedAt: new Date().toISOString()
+                      })
+                    }
+                    className="px-2.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 font-semibold"
+                  >
+                    +1h
+                  </button>
                 </div>
 
                 {ob.status === 'completed' && (
@@ -191,6 +217,26 @@ export function OnboardingPage() {
                 type="date"
                 value={targetDate}
                 onChange={(e) => setTargetDate(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Responsável / Treinador</label>
+              <input
+                type="text"
+                value={assignee}
+                onChange={(e) => setAssignee(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Horas Iniciais</label>
+              <input
+                type="number"
+                min={0}
+                step={0.5}
+                value={hoursSpent}
+                onChange={(e) => setHoursSpent(Number(e.target.value) || 0)}
                 className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
               />
             </div>

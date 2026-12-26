@@ -14,6 +14,7 @@ export function FieldVisitsPage() {
   const [workOrderId, setWorkOrderId] = useState('');
   const [title, setTitle] = useState('');
   const [visitDate, setVisitDate] = useState(today);
+  const [durationHours, setDurationHours] = useState(2);
   const [assignee, setAssignee] = useState('');
 
   const customers = useMemo(() => partners.filter((p) => p.role !== 'supplier'), [partners]);
@@ -29,6 +30,7 @@ export function FieldVisitsPage() {
       workOrderId: workOrderId || null,
       title: title.trim(),
       visitDate,
+      durationHours,
       assignee: assignee.trim() || undefined,
       status: 'scheduled',
       createdAt: now,
@@ -98,6 +100,11 @@ export function FieldVisitsPage() {
                   <tr key={v.id} className="hover:bg-slate-800/20">
                     <td className="py-3 px-4 font-semibold text-primary-theme">
                       {formatDateBR(v.visitDate)}
+                      {v.durationHours ? (
+                        <span className="block text-muted-theme font-normal">
+                          {v.durationHours}h
+                        </span>
+                      ) : null}
                     </td>
                     <td className="py-3 px-4">
                       <p className="font-medium text-primary-theme">{v.title}</p>
@@ -223,6 +230,17 @@ export function FieldVisitsPage() {
                 type="text"
                 value={assignee}
                 onChange={(e) => setAssignee(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-secondary-theme mb-1">Duração Estimada (horas)</label>
+              <input
+                type="number"
+                min={0.5}
+                step={0.5}
+                value={durationHours}
+                onChange={(e) => setDurationHours(Number(e.target.value) || 1)}
                 className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
               />
             </div>

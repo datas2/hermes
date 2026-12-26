@@ -28,6 +28,12 @@ export function SettingsPage() {
   const [approvalLimitInput, setApprovalLimitInput] = useState(() =>
     ((financeSettings?.purchaseApprovalLimitCents ?? 500_000) / 100).toFixed(2).replace('.', ',')
   );
+  const [slaCritical, setSlaCritical] = useState(
+    () => financeSettings?.slaPolicy?.criticalHours ?? 4
+  );
+  const [slaHigh, setSlaHigh] = useState(() => financeSettings?.slaPolicy?.highHours ?? 8);
+  const [slaMedium, setSlaMedium] = useState(() => financeSettings?.slaPolicy?.mediumHours ?? 24);
+  const [slaLow, setSlaLow] = useState(() => financeSettings?.slaPolicy?.lowHours ?? 48);
 
   const [newCatName, setNewCatName] = useState('');
   const [newCatGroup, setNewCatGroup] = useState<DreGroup>('despesas_operacionais');
@@ -117,14 +123,26 @@ export function SettingsPage() {
 
   const handleSaveReserveMonths = async (e: React.FormEvent) => {
     e.preventDefault();
+    const now = new Date().toISOString();
     await db.financeSettings.put({
       id: 'default',
       emergencyReserveMonths: Math.max(1, Math.min(24, reserveMonths)),
       monthlySalesTargetCents: financeSettings?.monthlySalesTargetCents,
       purchaseApprovalLimitCents: parseBRLInput(approvalLimitInput),
-      updatedAt: new Date().toISOString()
+      slaPolicy:
+        user?.role === 'admin'
+          ? {
+              criticalHours: Math.max(1, slaCritical),
+              highHours: Math.max(1, slaHigh),
+              mediumHours: Math.max(1, slaMedium),
+              lowHours: Math.max(1, slaLow),
+              updatedBy: user.name || user.email,
+              updatedAt: now
+            }
+          : financeSettings?.slaPolicy,
+      updatedAt: now
     });
-    setStatusMessage('Parâmetros de Reserva e Alçada de Compras atualizados.');
+    setStatusMessage('Parâmetros e Política de SLA atualizados.');
   };
 
   return (
@@ -281,6 +299,55 @@ export function SettingsPage() {
                 className="w-36 surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
               />
             </div>
+            {user?.role === 'admin' && (
+              <div className="w-full pt-3 border-t border-theme space-y-2">
+                <p className="font-semibold text-primary-theme">
+                  Política Oficial de SLA — Chamados (horas)
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div>
+                    <label className="block text-secondary-theme mb-1">Crítica (h)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={slaCritical}
+                      onChange={(e) => setSlaCritical(Number(e.target.value) || 4)}
+                      className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-secondary-theme mb-1">Alta (h)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={slaHigh}
+                      onChange={(e) => setSlaHigh(Number(e.target.value) || 8)}
+                      className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-secondary-theme mb-1">Média (h)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={slaMedium}
+                      onChange={(e) => setSlaMedium(Number(e.target.value) || 24)}
+                      className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-secondary-theme mb-1">Baixa (h)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={slaLow}
+                      onChange={(e) => setSlaLow(Number(e.target.value) || 48)}
+                      className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
             <button
               type="submit"
               className="rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2"

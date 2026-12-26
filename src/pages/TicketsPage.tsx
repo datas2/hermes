@@ -18,9 +18,15 @@ import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { useAuth } from '../contexts/AuthContext';
 import { filesToInlineImages } from '../lib/imageFiles';
-import { addDaysISO, formatDateBR, todayISO } from '../lib/format';
+import { formatDateBR } from '../lib/format';
 import { Modal } from '../components/Modal';
-import type { InlineImage, SupportTicket, TicketPriority, TicketStatus } from '../types/finance';
+import type {
+  InlineImage,
+  SupportTicket,
+  TicketPriority,
+  TicketStatus,
+  TicketStatusEntry
+} from '../types/finance';
 
 const PRIORITY_LABELS: Record<TicketPriority, string> = {
   low: 'Baixa',
@@ -45,9 +51,23 @@ const STATUS_LABELS: Record<TicketStatus, string> = {
 
 export function TicketsPage() {
   const { user } = useAuth();
-  const { tickets, partners, workOrders, employees } = useFinanceData();
+  const { tickets, partners, workOrders, employees, financeSettings, knowledgeArticles } =
+    useFinanceData();
   const nowIso = new Date().toISOString();
-  const today = todayISO();
+
+  const slaPolicy = financeSettings?.slaPolicy ?? {
+    criticalHours: 4,
+    highHours: 8,
+    mediumHours: 24,
+    lowHours: 48
+  };
+
+  const getSlaHoursForPriority = (prio: TicketPriority): number => {
+    if (prio === 'critical') return slaPolicy.criticalHours;
+    if (prio === 'high') return slaPolicy.highHours;
+    if (prio === 'medium') return slaPolicy.mediumHours;
+    return slaPolicy.lowHours;
+  };
 
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
   const [statusFilter, setStatusFilter] = useState<'all' | TicketStatus>('all');
@@ -66,7 +86,6 @@ export function TicketsPage() {
   const [category, setCategory] = useState<SupportTicket['category']>('duvida');
   const [priority, setPriority] = useState<TicketPriority>('medium');
   const [assignee, setAssignee] = useState('');
-  const [slaDate, setSlaDate] = useState(addDaysISO(today, 2));
   const [description, setDescription] = useState('');
   const [images, setImages] = useState<InlineImage[]>([]);
 
@@ -90,7 +109,10 @@ export function TicketsPage() {
   const handleSaveTicket = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !partnerId) return;
-    const now = new Date().toISOString();
+    const now = new Date();
+    const nowStr = now.toISOString();
+    const slaHours = getSlaHoursForPriority(priority);
+    const slaDueAt = new Date(now.getTime() + slaHours * 3600_000).toISOString();
     const code = `CH-${String(tickets.length + 1).padStart(3, '0')}`;
     await db.tickets.put({
       id: crypto.randomUUID(),
@@ -101,17 +123,31 @@ export function TicketsPage() {
       category,
       priority,
       status: 'open',
+      statusHistory: [{ status: 'open', enteredAt: nowStr }],
       assignee: assignee.trim() || undefined,
-      slaDueAt: `${slaDate}T18:00:00`,
+      slaDueAt,
+      slaHoursApplied: slaHours,
       description: description.trim() || undefined,
       images,
-      createdAt: now,
-      updatedAt: now
+      createdAt: nowStr,
+      updatedAt: nowStr
     });
     setTitle('');
     setDescription('');
     setImages([]);
     setModalOpen(false);
+  };
+
+  const buildNextStatusHistory = (
+    ticket: SupportTicket,
+    nextStatus: TicketStatus,
+    nowStr: string
+  ): TicketStatusEntry[] => {
+    const history = (ticket.statusHistory || [{ status: ticket.status, enteredAt: ticket.createdAt }]).map(
+      (entry, idx, arr) =>
+        idx === arr.length - 1 && !entry.exitedAt ? { ...entry, exitedAt: nowStr } : entry
+    );
+    return [...history, { status: nextStatus, enteredAt: nowStr }];
   };
 
   const handleChangeStatus = async (ticket: SupportTicket, nextStatus: TicketStatus) => {
@@ -120,22 +156,25 @@ export function TicketsPage() {
       setResolveTicket(ticket);
       return;
     }
+    const nowStr = new Date().toISOString();
     await db.tickets.update(ticket.id, {
       status: nextStatus,
+      statusHistory: buildNextStatusHistory(ticket, nextStatus, nowStr),
       resolvedAt: undefined,
-      updatedAt: new Date().toISOString()
+      updatedAt: nowStr
     });
   };
 
   const handleConfirmResolve = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resolveTicket) return;
-    const now = new Date().toISOString();
+    const nowStr = new Date().toISOString();
     await db.tickets.update(resolveTicket.id, {
       status: 'resolved',
-      resolvedAt: now,
+      statusHistory: buildNextStatusHistory(resolveTicket, 'resolved', nowStr),
+      resolvedAt: nowStr,
       csatScore,
-      updatedAt: now
+      updatedAt: nowStr
     });
     setResolveTicket(null);
   };
@@ -178,7 +217,8 @@ export function TicketsPage() {
       )}
 
       {/* Toolbar */}
-      <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="surface-card rounded-2xl p-4 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -234,6 +274,10 @@ export function TicketsPage() {
           <Plus className="w-4 h-4" />
           Novo Chamado
         </button>
+        </div>
+        <p className="text-muted-theme">
+          Política de SLA vigente ({financeSettings?.slaPolicy?.updatedBy ? `definida por ${financeSettings.slaPolicy.updatedBy}` : 'padrão'} — editável pelo Admin em Configurações): Crítica {slaPolicy.criticalHours}h • Alta {slaPolicy.highHours}h • Média {slaPolicy.mediumHours}h • Baixa {slaPolicy.lowHours}h
+        </p>
       </div>
 
       {/* Kanban or List */}
@@ -520,13 +564,10 @@ export function TicketsPage() {
               </select>
             </div>
             <div>
-              <label className="block text-secondary-theme mb-1">Prazo SLA</label>
-              <input
-                type="date"
-                value={slaDate}
-                onChange={(e) => setSlaDate(e.target.value)}
-                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
-              />
+              <label className="block text-secondary-theme mb-1">SLA Calculado pela Política</label>
+              <div className="surface-elevated rounded-xl px-3 py-2 text-cyan-400 font-semibold">
+                {getSlaHoursForPriority(priority)}h a partir da abertura
+              </div>
             </div>
             <div>
               <label className="block text-secondary-theme mb-1">Responsável</label>
@@ -640,6 +681,28 @@ export function TicketsPage() {
                 <span className="font-semibold text-primary-theme">
                   {detailTicket.assignee || 'Não atribuído'}
                 </span>
+              </div>
+              <div className="sm:col-span-3">
+                <span className="text-muted-theme block mb-1">
+                  POP / FAQ usado no atendimento (rastreio de uso)
+                </span>
+                <select
+                  value={detailTicket.linkedArticleId || ''}
+                  onChange={(e) =>
+                    void db.tickets.update(detailTicket.id, {
+                      linkedArticleId: e.target.value || null,
+                      updatedAt: new Date().toISOString()
+                    })
+                  }
+                  className="w-full surface-card rounded-lg px-2.5 py-1.5 text-primary-theme"
+                >
+                  <option value="">Nenhum POP/FAQ vinculado</option>
+                  {knowledgeArticles.map((art) => (
+                    <option key={art.id} value={art.id}>
+                      {art.title}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

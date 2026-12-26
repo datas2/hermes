@@ -148,6 +148,7 @@ export interface Partner {
   streetNumber?: string;
   city?: string;
   state?: string;
+  country?: string;
   lat?: number;
   lng?: number;
   notes?: string;
@@ -172,11 +173,21 @@ export interface ClosedMonth {
   closedAt: string;
 }
 
+export interface SlaPolicy {
+  criticalHours: number;
+  highHours: number;
+  mediumHours: number;
+  lowHours: number;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
 export interface FinanceSettings {
   id: string; // 'default'
   emergencyReserveMonths: number;
   monthlySalesTargetCents?: number;
   purchaseApprovalLimitCents?: number;
+  slaPolicy?: SlaPolicy;
   updatedAt: string;
 }
 
@@ -441,17 +452,26 @@ export interface TicketComment {
   createdAt: string;
 }
 
+export interface TicketStatusEntry {
+  status: TicketStatus;
+  enteredAt: string; // ISO datetime
+  exitedAt?: string; // ISO datetime
+}
+
 export interface SupportTicket {
   id: string;
   code: string;
   title: string;
   partnerId: string;
   workOrderId?: string | null;
+  linkedArticleId?: string | null;
   category: 'duvida' | 'problema' | 'solicitacao' | 'campo';
   priority: TicketPriority;
   status: TicketStatus;
+  statusHistory?: TicketStatusEntry[];
   assignee?: string;
   slaDueAt: string; // ISO datetime or YYYY-MM-DDTHH:mm
+  slaHoursApplied?: number;
   resolvedAt?: string;
   csatScore?: number; // 1-5
   description?: string;
@@ -474,6 +494,8 @@ export interface OnboardingChecklist {
   id: string;
   partnerId: string;
   title: string;
+  assignee?: string;
+  hoursSpent?: number;
   steps: WorkOrderTask[];
   startDate: string; // YYYY-MM-DD
   targetDate: string; // YYYY-MM-DD
@@ -488,6 +510,7 @@ export interface FieldVisit {
   workOrderId?: string | null;
   title: string;
   visitDate: string; // YYYY-MM-DD
+  durationHours?: number;
   assignee?: string;
   status: 'scheduled' | 'done' | 'cancelled';
   notes?: string;
@@ -501,6 +524,8 @@ export interface KnowledgeArticle {
   category: 'sop' | 'faq' | 'implantacao' | 'suporte';
   content: string;
   images?: InlineImage[];
+  viewCount?: number;
+  lastViewedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

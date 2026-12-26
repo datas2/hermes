@@ -39,6 +39,14 @@ export function KnowledgeBasePage() {
     });
   }, [knowledgeArticles, catFilter, search]);
 
+  const openReader = async (art: KnowledgeArticle) => {
+    setReadingArticle(art);
+    await db.knowledgeArticles.update(art.id, {
+      viewCount: (art.viewCount || 0) + 1,
+      lastViewedAt: new Date().toISOString()
+    });
+  };
+
   const openEdit = (art: KnowledgeArticle) => {
     setEditingId(art.id);
     setTitle(art.title);
@@ -132,7 +140,7 @@ export function KnowledgeBasePage() {
               <div className="flex items-start justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setReadingArticle(art)}
+                  onClick={() => void openReader(art)}
                   className="text-left hover:text-cyan-400 transition-colors"
                 >
                   <span className="text-cyan-400 font-semibold uppercase">
@@ -143,7 +151,7 @@ export function KnowledgeBasePage() {
                 <div className="flex gap-1 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setReadingArticle(art)}
+                    onClick={() => void openReader(art)}
                     title="Ler POP / FAQ"
                     className="p-1.5 text-emerald-400"
                   >
@@ -169,7 +177,9 @@ export function KnowledgeBasePage() {
               </div>
               <p className="text-secondary-theme whitespace-pre-line line-clamp-3">{art.content}</p>
               <div className="flex items-center justify-between text-muted-theme">
-                <span>Atualizado em {formatDateBR(art.updatedAt)}</span>
+                <span>
+                  Atualizado em {formatDateBR(art.updatedAt)} • {art.viewCount || 0} leitura(s)
+                </span>
                 {art.images && art.images.length > 0 && (
                   <span>{art.images.length} imagem(ns)</span>
                 )}
