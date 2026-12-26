@@ -5,19 +5,12 @@ import { ensureDefaultSeed } from './db/database';
 import { Layout, type NavTab } from './components/Layout';
 import { LoginPage } from './components/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { TransactionsPage } from './pages/TransactionsPage';
-import { CashFlowPage } from './pages/CashFlowPage';
-import { ReconciliationPage } from './pages/ReconciliationPage';
+import { FinanceHubPage, type FinanceSubTab } from './pages/FinanceHubPage';
+import { CommercialHubPage, type CommercialSubTab } from './pages/CommercialHubPage';
+import { PurchasingHubPage } from './pages/PurchasingHubPage';
+import { RegistryHubPage, type RegistrySubTab } from './pages/RegistryHubPage';
 import { MetricsHubPage } from './pages/MetricsHubPage';
-import { AccountsPage } from './pages/AccountsPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { PartnersPage } from './pages/PartnersPage';
-import { BudgetPage } from './pages/BudgetPage';
-import { SimulatorPage } from './pages/SimulatorPage';
-import { CrmPage } from './pages/CrmPage';
-import { CatalogPage } from './pages/CatalogPage';
-import { ContractsPage } from './pages/ContractsPage';
-import { PurchasingPage } from './pages/PurchasingPage';
 
 class AppErrorBoundary extends Component<
   { children: ReactNode },
@@ -56,6 +49,9 @@ class AppErrorBoundary extends Component<
 function HermesShell() {
   const { user, loading } = useAuth();
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [financeSubTab, setFinanceSubTab] = useState<FinanceSubTab>('transactions');
+  const [commercialSubTab, setCommercialSubTab] = useState<CommercialSubTab>('crm');
+  const [registrySubTab, setRegistrySubTab] = useState<RegistrySubTab>('partners');
   const [seeded, setSeeded] = useState(false);
   const [seedError, setSeedError] = useState<string | null>(null);
 
@@ -69,19 +65,30 @@ function HermesShell() {
 
   useEffect(() => {
     if (user?.role === 'comercial') {
-      if (!['crm', 'catalog', 'contracts', 'metrics', 'partners'].includes(activeTab)) {
-        setActiveTab('crm');
+      if (!['commercial', 'metrics', 'registry'].includes(activeTab)) {
+        setActiveTab('commercial');
       }
     } else if (user?.role === 'compras') {
-      if (!['purchasing', 'catalog', 'metrics', 'partners'].includes(activeTab)) {
+      if (!['purchasing', 'metrics', 'registry'].includes(activeTab)) {
         setActiveTab('purchasing');
       }
     } else if (user?.role === 'financeiro') {
-      if (['crm', 'catalog', 'contracts', 'purchasing'].includes(activeTab)) {
+      if (['commercial', 'purchasing'].includes(activeTab)) {
         setActiveTab('dashboard');
       }
     }
   }, [user, activeTab]);
+
+  const handleNavigate = (tab: NavTab, subTab?: string) => {
+    setActiveTab(tab);
+    if (tab === 'finance' && subTab) {
+      setFinanceSubTab(subTab as FinanceSubTab);
+    } else if (tab === 'commercial' && subTab) {
+      setCommercialSubTab(subTab as CommercialSubTab);
+    } else if (tab === 'registry' && subTab) {
+      setRegistrySubTab(subTab as RegistrySubTab);
+    }
+  };
 
   if (seedError) {
     return (
@@ -115,19 +122,18 @@ function HermesShell() {
 
   return (
     <Layout activeTab={activeTab} onSelectTab={setActiveTab}>
-      {activeTab === 'dashboard' && <DashboardPage onNavigate={setActiveTab} />}
-      {activeTab === 'transactions' && <TransactionsPage />}
-      {activeTab === 'cashflow' && <CashFlowPage />}
-      {activeTab === 'reconciliation' && <ReconciliationPage />}
+      {activeTab === 'dashboard' && <DashboardPage onNavigate={handleNavigate} />}
+      {activeTab === 'finance' && (
+        <FinanceHubPage activeSubTab={financeSubTab} onChangeSubTab={setFinanceSubTab} />
+      )}
+      {activeTab === 'commercial' && (
+        <CommercialHubPage activeSubTab={commercialSubTab} onChangeSubTab={setCommercialSubTab} />
+      )}
+      {activeTab === 'purchasing' && <PurchasingHubPage />}
       {activeTab === 'metrics' && <MetricsHubPage />}
-      {activeTab === 'simulator' && <SimulatorPage />}
-      {activeTab === 'budget' && <BudgetPage />}
-      {activeTab === 'crm' && <CrmPage />}
-      {activeTab === 'catalog' && <CatalogPage />}
-      {activeTab === 'contracts' && <ContractsPage />}
-      {activeTab === 'purchasing' && <PurchasingPage />}
-      {activeTab === 'partners' && <PartnersPage />}
-      {activeTab === 'accounts' && <AccountsPage />}
+      {activeTab === 'registry' && (
+        <RegistryHubPage activeSubTab={registrySubTab} onChangeSubTab={setRegistrySubTab} />
+      )}
       {activeTab === 'settings' && <SettingsPage />}
     </Layout>
   );

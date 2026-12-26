@@ -1,19 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
-  ArrowLeftRight,
-  TrendingUp,
-  FileSpreadsheet,
-  BarChart3,
+  Wallet,
   Briefcase,
-  Boxes,
-  FileCheck2,
-  Landmark,
+  BarChart3,
   Settings,
   ShoppingCart,
-  Sliders,
-  Target,
-  Users,
+  FolderKanban,
   Sun,
   Moon,
   LogOut,
@@ -29,18 +22,11 @@ import { exportBackupJson } from '../db/database';
 
 export type NavTab =
   | 'dashboard'
-  | 'transactions'
-  | 'cashflow'
-  | 'reconciliation'
-  | 'metrics'
-  | 'simulator'
-  | 'budget'
-  | 'crm'
-  | 'catalog'
-  | 'contracts'
+  | 'finance'
+  | 'commercial'
   | 'purchasing'
-  | 'partners'
-  | 'accounts'
+  | 'metrics'
+  | 'registry'
   | 'settings';
 
 interface LayoutProps {
@@ -61,18 +47,11 @@ const NAV_ITEMS: Array<{
   roles: Array<'admin' | 'financeiro' | 'comercial' | 'compras'>;
 }> = [
   { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard, roles: ['admin', 'financeiro'] },
-  { id: 'transactions', label: 'Entradas & Saídas', icon: ArrowLeftRight, roles: ['admin', 'financeiro'] },
-  { id: 'cashflow', label: 'Fluxo de Caixa', icon: TrendingUp, roles: ['admin', 'financeiro'] },
-  { id: 'reconciliation', label: 'Conciliação OFX', icon: FileSpreadsheet, roles: ['admin', 'financeiro'] },
-  { id: 'simulator', label: 'Simulador ("E se...")', icon: Sliders, roles: ['admin', 'financeiro'] },
-  { id: 'budget', label: 'Orçamento & Aging', icon: Target, roles: ['admin', 'financeiro'] },
-  { id: 'accounts', label: 'Contas & Cartões', icon: Landmark, roles: ['admin', 'financeiro'] },
-  { id: 'crm', label: 'Funil CRM & Propostas', icon: Briefcase, roles: ['admin', 'comercial'] },
-  { id: 'contracts', label: 'Contratos & Churn', icon: FileCheck2, roles: ['admin', 'comercial'] },
-  { id: 'purchasing', label: 'Compras & Cotações', icon: ShoppingCart, roles: ['admin', 'compras'] },
-  { id: 'catalog', label: 'Catálogo & Estoque', icon: Boxes, roles: ['admin', 'comercial', 'compras'] },
+  { id: 'finance', label: 'Financeiro', icon: Wallet, roles: ['admin', 'financeiro'] },
+  { id: 'commercial', label: 'Comercial', icon: Briefcase, roles: ['admin', 'comercial'] },
+  { id: 'purchasing', label: 'Compras', icon: ShoppingCart, roles: ['admin', 'compras'] },
   { id: 'metrics', label: 'Métricas', icon: BarChart3, roles: ['admin', 'financeiro', 'comercial', 'compras'] },
-  { id: 'partners', label: 'Parceiros (Clientes/Forn.)', icon: Users, roles: ['admin', 'financeiro', 'comercial', 'compras'] },
+  { id: 'registry', label: 'Cadastros', icon: FolderKanban, roles: ['admin', 'financeiro', 'comercial', 'compras'] },
   { id: 'settings', label: 'Configurações', icon: Settings, roles: ['admin', 'financeiro'] }
 ];
 

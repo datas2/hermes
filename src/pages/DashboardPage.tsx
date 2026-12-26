@@ -45,7 +45,11 @@ import {
 } from '../lib/format';
 import type { NavTab } from '../components/Layout';
 
-export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => void }) {
+export function DashboardPage({
+  onNavigate
+}: {
+  onNavigate: (tab: NavTab, subTab?: string) => void;
+}) {
   const { accounts, categories, transactions, budgets, snapshots, partners, financeSettings } =
     useFinanceData();
   const currentMonth = currentMonthISO();
@@ -129,14 +133,21 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
   };
 
   // Central de Alertas
-  const alerts: Array<{ id: string; level: 'risk' | 'attention'; text: string; actionTab: NavTab }> = [];
+  const alerts: Array<{
+    id: string;
+    level: 'risk' | 'attention';
+    text: string;
+    actionTab: NavTab;
+    actionSubTab?: string;
+  }> = [];
   const overdueCount = aging.overdueTransactions.length;
   if (overdueCount > 0) {
     alerts.push({
       id: 'overdue',
       level: 'risk',
       text: `${overdueCount} título(s) vencido(s) em aberto aguardando baixa.`,
-      actionTab: 'budget'
+      actionTab: 'finance',
+      actionSubTab: 'budget'
     });
   }
 
@@ -152,7 +163,8 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
       id: 'duesoon',
       level: 'attention',
       text: `${dueSoonCount} lançamento(s) vencem nos próximos 7 dias.`,
-      actionTab: 'transactions'
+      actionTab: 'finance',
+      actionSubTab: 'transactions'
     });
   }
 
@@ -181,7 +193,8 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
         id: `budget-${b.id}`,
         level: spent > b.targetCents ? 'risk' : 'attention',
         text: `Orçamento de "${cat.name}" atingiu ${Math.round((spent / b.targetCents) * 100)}% do teto.`,
-        actionTab: 'budget'
+        actionTab: 'finance',
+        actionSubTab: 'budget'
       });
     }
   }
@@ -298,7 +311,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
               <button
                 key={al.id}
                 type="button"
-                onClick={() => onNavigate(al.actionTab)}
+                onClick={() => onNavigate(al.actionTab, al.actionSubTab)}
                 className={`text-left rounded-xl px-3.5 py-2.5 border flex items-center gap-2.5 text-base transition-colors ${
                   al.level === 'risk'
                     ? 'border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/15'
@@ -447,7 +460,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
             </div>
             <button
               type="button"
-              onClick={() => onNavigate('cashflow')}
+              onClick={() => onNavigate('finance', 'cashflow')}
               className="text-base font-medium text-emerald-400 hover:underline"
             >
               Ver fluxo completo
@@ -488,7 +501,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
             </div>
             <button
               type="button"
-              onClick={() => onNavigate('transactions')}
+              onClick={() => onNavigate('finance', 'transactions')}
               className="text-base font-medium text-emerald-400 hover:underline"
             >
               Gerenciar
@@ -593,7 +606,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
             </h3>
             <button
               type="button"
-              onClick={() => onNavigate('budget')}
+              onClick={() => onNavigate('finance', 'budget')}
               className="text-base text-emerald-400 hover:underline"
             >
               Detalhes
@@ -654,7 +667,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (tab: NavTab) => voi
               </h3>
               <button
                 type="button"
-                onClick={() => onNavigate('partners')}
+                onClick={() => onNavigate('registry', 'partners')}
                 className="text-base text-cyan-400 hover:underline"
               >
                 Ver ranking
