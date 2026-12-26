@@ -8,9 +8,12 @@ import {
   Pencil,
   Plus,
   Printer,
+  Send,
   ShieldCheck,
   ShoppingCart,
-  Trash2
+  Star,
+  Trash2,
+  XCircle
 } from 'lucide-react';
 import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
@@ -22,6 +25,7 @@ import {
   computeStockAndCostUpdates,
   generatePayablesFromPurchaseOrder
 } from '../lib/purchasing';
+import { rankQuotes } from '../lib/purchasingPlus';
 import { addDaysISO, formatBRL, formatDateBR, formatPercent, parseBRLInput, todayISO } from '../lib/format';
 import { Modal } from '../components/Modal';
 import type {
@@ -75,11 +79,21 @@ export function PurchasingPage() {
   const [quoteSupplierId, setQuoteSupplierId] = useState('');
   const [quoteSupplierName, setQuoteSupplierName] = useState('');
   const [quoteTotalInput, setQuoteTotalInput] = useState('');
+  const [quoteFreightInput, setQuoteFreightInput] = useState('0,00');
   const [quoteDays, setQuoteDays] = useState(7);
   const [quoteTerms, setQuoteTerms] = useState('30 dias');
 
   // PO PDF Modal
   const [pdfPo, setPdfPo] = useState<PurchaseOrder | null>(null);
+
+  // Receipt Evaluation Modal
+  const [receivingPo, setReceivingPo] = useState<PurchaseOrder | null>(null);
+  const [receiptDeliveryDate, setReceiptDeliveryDate] = useState(today);
+  const [receiptQualityRating, setReceiptQualityRating] = useState(5);
+  const [receiptPartial, setReceiptPartial] = useState(false);
+  const [receiptNotes, setReceiptNotes] = useState('');
+
+  const rankedQuotes = useMemo(() => rankQuotes(quotes), [quotes]);
 
   const partnerMap = useMemo(() => new Map(partners.map((p) => [p.id, p])), [partners]);
   const suppliers = useMemo(
@@ -185,6 +199,7 @@ export function PurchasingPage() {
     const sup = quoteSupplierId ? partnerMap.get(quoteSupplierId) : undefined;
     const sName = sup?.name || quoteSupplierName.trim();
     const qTotal = parseBRLInput(quoteTotalInput);
+    const qFreight = parseBRLInput(quoteFreightInput);
     if (!sName || qTotal <= 0) return;
 
     setQuotes((prev) => [
@@ -194,6 +209,7 @@ export function PurchasingPage() {
         supplierId: sup?.id || null,
         supplierName: sName,
         totalCents: qTotal,
+        freightCents: qFreight,
         deliveryDays: Math.max(1, quoteDays),
         paymentTerms: quoteTerms.trim() || 'À vista',
         selected: prev.length === 0
@@ -202,6 +218,7 @@ export function PurchasingPage() {
     setQuoteSupplierId('');
     setQuoteSupplierName('');
     setQuoteTotalInput('');
+    setQuoteFreightInput('0,00');
   };
 
   const handleSelectWinnerQuote = (quoteId: string) => {
@@ -214,6 +231,9 @@ export function PurchasingPage() {
     }
     if (chosen) {
       setExpectedDeliveryDate(addDaysISO(today, chosen.deliveryDays));
+      if ((chosen.freightCents || 0) > 0) {
+        setFreightInput(((chosen.freightCents || 0) / 100).toFixed(2).replace('.', ','));
+      }
     }
   };
 
@@ -286,17 +306,50 @@ export function PurchasingPage() {
       approvedBy: user.name || user.email,
       updatedAt: new Date().toISOString()
     });
-    setFeedback(`Pedido ${po.code} aprovado e liberado para envio ao fornecedor.`);
+    setFeedback(`Pedido ${po.code} aceito por ${user.name || user.email} e enviado para execução!`);
   };
 
-  const handleReceivePo = async (po: PurchaseOrder) => {
+  const handleRejectPo = async (po: PurchaseOrder) => {
+    await db.purchaseOrders.update(po.id, {
+      status: 'cancelled',
+      updatedAt: new Date().toISOString()
+    });
+    setFeedback(`Pedido ${po.code} rejeitado/cancelado.`);
+  };
+
+  const handleSendPo = async (po: PurchaseOrder) => {
+    const needsApproval = po.totalCents > approvalLimitCents && user?.role !== 'admin';
+    const nextStatus: PurchaseOrderStatus = needsApproval ? 'pending_approval' : 'ordered';
+    await db.purchaseOrders.update(po.id, {
+      status: nextStatus,
+      updatedAt: new Date().toISOString()
+    });
+    setFeedback(
+      needsApproval
+        ? `Pedido ${po.code} acima da alçada (${formatBRL(approvalLimitCents)}) enviado para aprovação do Admin.`
+        : `Pedido ${po.code} enviado ao fornecedor!`
+    );
+  };
+
+  const openReceiveModal = (po: PurchaseOrder) => {
+    setReceivingPo(po);
+    setReceiptDeliveryDate(today);
+    setReceiptQualityRating(po.qualityRating || 5);
+    setReceiptPartial(Boolean(po.partialReceipt));
+    setReceiptNotes(po.receiptNotes || '');
+  };
+
+  const handleConfirmReceivePo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!receivingPo) return;
+    const po = receivingPo;
     const now = new Date().toISOString();
     const accountId = accounts[0]?.id || 'acc-principal';
     const payables = generatePayablesFromPurchaseOrder({
       po,
       accountId,
       categories,
-      receivedDate: today
+      receivedDate: receiptDeliveryDate || today
     });
     const updates = computeStockAndCostUpdates(po, catalogItems);
 
@@ -316,14 +369,18 @@ export function PurchasingPage() {
         }
         await db.purchaseOrders.update(po.id, {
           status: 'received',
-          actualDeliveryDate: today,
+          actualDeliveryDate: receiptDeliveryDate || today,
           receivedAt: now,
           convertedToFinanceAt: po.convertedToFinanceAt || now,
+          qualityRating: receiptQualityRating,
+          partialReceipt: receiptPartial,
+          receiptNotes: receiptNotes.trim() || undefined,
           updatedAt: now
         });
       }
     );
 
+    setReceivingPo(null);
     setFeedback(
       `Pedido ${po.code} recebido! ${payables.length} conta(s) a pagar gerada(s) no Financeiro e ${updates.length} item(ns) atualizados no Catálogo/Estoque.`
     );
@@ -331,6 +388,35 @@ export function PurchasingPage() {
 
   return (
     <div className="space-y-6">
+      {/* Guia Visual do Fluxo Externo */}
+      <div className="surface-card rounded-2xl p-4 border-emerald-500/30 space-y-2 no-print">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-base font-semibold text-emerald-400">
+            Fluxo de Compra Externa (Fornecedor &amp; Contas a Pagar)
+          </span>
+          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-base font-medium">
+            Alçada sem aprovação Admin: até {formatBRL(approvalLimitCents)}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-base text-secondary-theme">
+          <span className="px-2.5 py-1 rounded-lg surface-elevated text-cyan-400 font-medium">
+            1. Em Cotação
+          </span>
+          <span>&rarr;</span>
+          <span className="px-2.5 py-1 rounded-lg surface-elevated text-amber-400 font-medium">
+            2. Aprovação Admin (se &gt; alçada)
+          </span>
+          <span>&rarr;</span>
+          <span className="px-2.5 py-1 rounded-lg surface-elevated text-cyan-300 font-medium">
+            3. Pedido Enviado
+          </span>
+          <span>&rarr;</span>
+          <span className="px-2.5 py-1 rounded-lg surface-elevated text-emerald-400 font-medium">
+            4. Recebido (Estoque + Financeiro)
+          </span>
+        </div>
+      </div>
+
       {/* Alertas de Estoque Mínimo */}
       {lowStockProducts.length > 0 && (
         <div className="surface-card rounded-2xl p-4 space-y-2.5 border-amber-500/30 no-print">
@@ -385,13 +471,24 @@ export function PurchasingPage() {
                   <strong>{po.code}</strong> — {po.title} ({formatBRL(po.totalCents)})
                 </span>
                 {user?.role === 'admin' ? (
-                  <button
-                    type="button"
-                    onClick={() => void handleApprovePo(po)}
-                    className="px-3.5 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-semibold"
-                  >
-                    Aprovar Pedido
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleApprovePo(po)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-semibold"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      Aceitar Pedido
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleRejectPo(po)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-400 font-semibold"
+                    >
+                      <XCircle className="w-4 h-4" />
+                      Rejeitar
+                    </button>
+                  </div>
                 ) : (
                   <span className="text-muted-theme">Aguardando Admin</span>
                 )}
@@ -413,7 +510,7 @@ export function PurchasingPage() {
       {/* Toolbar */}
       <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 no-print">
         <div className="flex flex-wrap items-center gap-2">
-          {(['all', 'quotation', 'pending_approval', 'ordered', 'received'] as const).map((st) => (
+          {(['all', 'quotation', 'pending_approval', 'ordered', 'received', 'cancelled'] as const).map((st) => (
             <button
               key={st}
               type="button"
@@ -472,7 +569,10 @@ export function PurchasingPage() {
                           {po.code} — {po.title}
                         </p>
                         <p className="text-muted-theme">
-                          {po.items.length} item(ns) • {po.quotes.length} cotação(ões)
+                          {po.items.length} item(ns) • {po.quotes.length} cotação(ões) •{' '}
+                          <span className={po.notes?.startsWith('Origem: REQ-') ? 'text-cyan-400' : 'text-emerald-400'}>
+                            {po.notes?.startsWith('Origem: REQ-') ? 'Origem: Requisição Interna' : 'Compra Externa Direta'}
+                          </span>
                         </p>
                       </td>
                       <td className="py-3 px-4 text-secondary-theme">{sup?.name || 'A definir'}</td>
@@ -486,7 +586,9 @@ export function PurchasingPage() {
                               ? 'bg-emerald-500/15 text-emerald-400'
                               : po.status === 'pending_approval'
                                 ? 'bg-amber-500/15 text-amber-400'
-                                : 'bg-cyan-500/15 text-cyan-400'
+                                : po.status === 'cancelled'
+                                  ? 'bg-rose-500/15 text-rose-400'
+                                  : 'bg-cyan-500/15 text-cyan-400'
                           }`}
                         >
                           {STATUS_LABELS[po.status]}
@@ -501,17 +603,60 @@ export function PurchasingPage() {
                         )}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setPdfPo(po)}
-                            title="Ordem de Compra PDF / WhatsApp"
-                            className="p-1.5 rounded-lg text-cyan-400 hover:bg-cyan-500/10"
-                          >
-                            <FileText className="w-4 h-4" />
-                          </button>
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                          {po.status === 'quotation' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleSendPo(po)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-semibold hover:bg-cyan-600"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              Enviar Pedido
+                            </button>
+                          )}
+                          {po.status === 'pending_approval' && user?.role === 'admin' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleApprovePo(po)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-semibold hover:bg-emerald-600"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Aceitar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleRejectPo(po)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/20 text-rose-400 font-semibold hover:bg-rose-500/30"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                Rejeitar
+                              </button>
+                            </>
+                          )}
+                          {(po.status === 'ordered' || po.status === 'approved') && (
+                            <button
+                              type="button"
+                              onClick={() => openReceiveModal(po)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-semibold hover:bg-emerald-600"
+                            >
+                              <PackageCheck className="w-3.5 h-3.5" />
+                              Receber
+                            </button>
+                          )}
                           {po.status !== 'received' && po.status !== 'cancelled' && (
                             <>
+                              {po.status !== 'pending_approval' && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRejectPo(po)}
+                                  title="Cancelar / Rejeitar Pedido"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-400 font-semibold hover:bg-rose-500/25"
+                                >
+                                  <XCircle className="w-3.5 h-3.5" />
+                                  Cancelar
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => openEditPo(po)}
@@ -520,18 +665,16 @@ export function PurchasingPage() {
                               >
                                 <Pencil className="w-4 h-4" />
                               </button>
-                              {(po.status === 'ordered' || po.status === 'approved' || po.status === 'quotation') && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleReceivePo(po)}
-                                  title="Registrar Recebimento (Estoque + Contas a Pagar)"
-                                  className="p-1.5 rounded-lg text-emerald-400 hover:bg-emerald-500/10"
-                                >
-                                  <PackageCheck className="w-4 h-4" />
-                                </button>
-                              )}
                             </>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => setPdfPo(po)}
+                            title="Ordem de Compra PDF / WhatsApp"
+                            className="p-1.5 rounded-lg text-cyan-400 hover:bg-cyan-500/10"
+                          >
+                            <FileText className="w-4 h-4" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => void db.purchaseOrders.delete(po.id)}
@@ -708,6 +851,13 @@ export function PurchasingPage() {
                 className="w-28 surface-card rounded-xl px-3 py-2 text-primary-theme"
               />
               <input
+                type="text"
+                placeholder="Frete R$"
+                value={quoteFreightInput}
+                onChange={(e) => setQuoteFreightInput(e.target.value)}
+                className="w-24 surface-card rounded-xl px-3 py-2 text-primary-theme"
+              />
+              <input
                 type="number"
                 min={1}
                 placeholder="Dias"
@@ -731,7 +881,7 @@ export function PurchasingPage() {
               </button>
             </div>
 
-            {quotes.map((q) => (
+            {rankedQuotes.map(({ quote: q, effectiveTotalCents, costBenefitScore, isCheapest, isFastest, isBestCostBenefit }) => (
               <div
                 key={q.id}
                 className={`flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 border ${
@@ -740,10 +890,32 @@ export function PurchasingPage() {
                     : 'surface-card border-transparent'
                 }`}
               >
-                <span>
-                  <strong>{q.supplierName}</strong> • {formatBRL(q.totalCents)} • {q.deliveryDays}d •{' '}
-                  {q.paymentTerms}
-                </span>
+                <div className="space-y-1">
+                  <div>
+                    <strong>{q.supplierName}</strong> • {formatBRL(effectiveTotalCents)}
+                    {(q.freightCents || 0) > 0 && (
+                      <span className="text-secondary-theme"> (frete {formatBRL(q.freightCents || 0)})</span>
+                    )}{' '}
+                    • {q.deliveryDays}d • {q.paymentTerms}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {isCheapest && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-semibold">
+                        Mais Barato
+                      </span>
+                    )}
+                    {isFastest && (
+                      <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-400 font-semibold">
+                        Mais Rápido
+                      </span>
+                    )}
+                    {isBestCostBenefit && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 font-semibold">
+                        Melhor Custo-Benefício ({costBenefitScore}/100)
+                      </span>
+                    )}
+                  </div>
+                </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -928,6 +1100,97 @@ export function PurchasingPage() {
             </div>
           );
         })()}
+      </Modal>
+
+      {/* Modal de Recebimento & Avaliação do Fornecedor */}
+      <Modal
+        open={Boolean(receivingPo)}
+        onClose={() => setReceivingPo(null)}
+        title={`Receber Pedido ${receivingPo?.code || ''}`}
+        maxWidthClass="max-w-lg"
+      >
+        {receivingPo && (
+          <form onSubmit={handleConfirmReceivePo} className="space-y-4 text-base">
+            <div className="surface-elevated rounded-xl p-3 space-y-1">
+              <div className="font-semibold text-primary-theme">{receivingPo.title}</div>
+              <div className="text-secondary-theme">
+                Total: <strong className="text-primary-theme">{formatBRL(receivingPo.totalCents)}</strong> •
+                Previsão: {formatDateBR(receivingPo.expectedDeliveryDate)}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-secondary-theme mb-1">Data real da entrega</label>
+              <input
+                type="date"
+                required
+                value={receiptDeliveryDate}
+                onChange={(e) => setReceiptDeliveryDate(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+              />
+            </div>
+
+            <div>
+              <label className="block text-secondary-theme mb-1.5">
+                Avaliação de qualidade do fornecedor (1 a 5)
+              </label>
+              <div className="flex items-center gap-2">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setReceiptQualityRating(star)}
+                    className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl font-semibold ${
+                      star <= receiptQualityRating
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'surface-elevated text-secondary-theme'
+                    }`}
+                  >
+                    <Star className="w-4 h-4" />
+                    {star}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={receiptPartial}
+                onChange={(e) => setReceiptPartial(e.target.checked)}
+                className="w-4 h-4 rounded"
+              />
+              <span className="text-primary-theme">Recebimento parcial / com divergência na entrega</span>
+            </label>
+
+            <div>
+              <label className="block text-secondary-theme mb-1">Observações do recebimento</label>
+              <textarea
+                rows={2}
+                value={receiptNotes}
+                onChange={(e) => setReceiptNotes(e.target.value)}
+                placeholder="Ex.: Embalagem íntegra, nota fiscal conferida..."
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setReceivingPo(null)}
+                className="px-4 py-2 rounded-xl surface-elevated text-secondary-theme"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold"
+              >
+                Confirmar Recebimento
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );

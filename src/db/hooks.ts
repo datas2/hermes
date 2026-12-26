@@ -41,6 +41,11 @@ export function useFinanceData() {
   const onboardings = useLiveQuery(() => db.onboardings.orderBy('targetDate').toArray(), [], []);
   const fieldVisits = useLiveQuery(() => db.fieldVisits.orderBy('visitDate').toArray(), [], []);
   const knowledgeArticles = useLiveQuery(() => db.knowledgeArticles.orderBy('updatedAt').reverse().toArray(), [], []);
+  const purchaseRequisitions = useLiveQuery(
+    () => db.purchaseRequisitions.orderBy('createdAt').reverse().toArray(),
+    [],
+    []
+  );
 
   return {
     accounts,
@@ -69,6 +74,7 @@ export function useFinanceData() {
     npsSurveys,
     onboardings,
     fieldVisits,
-    knowledgeArticles
+    knowledgeArticles,
+    purchaseRequisitions
   };
 }

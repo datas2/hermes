@@ -187,6 +187,7 @@ export interface FinanceSettings {
   emergencyReserveMonths: number;
   monthlySalesTargetCents?: number;
   purchaseApprovalLimitCents?: number;
+  stockCoverageAlertDays?: number;
   slaPolicy?: SlaPolicy;
   updatedAt: string;
 }
@@ -329,6 +330,7 @@ export interface PurchaseQuote {
   supplierId?: string | null;
   supplierName: string;
   totalCents: number;
+  freightCents?: number;
   deliveryDays: number;
   paymentTerms: string;
   selected: boolean;
@@ -360,10 +362,33 @@ export interface PurchaseOrder {
   actualDeliveryDate?: string; // YYYY-MM-DD
   receivedAt?: string;
   convertedToFinanceAt?: string;
+  qualityRating?: number; // 1..5
+  partialReceipt?: boolean;
+  receiptNotes?: string;
   costCenterId?: string | null;
   notes?: string;
   createdBy?: string;
   approvedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PurchaseRequisitionStatus = 'pending' | 'approved' | 'rejected' | 'converted';
+export type PurchaseRequisitionUrgency = 'low' | 'medium' | 'high';
+
+export interface PurchaseRequisition {
+  id: string;
+  code: string;
+  title: string;
+  catalogItemId?: string | null;
+  quantity: number;
+  urgency: PurchaseRequisitionUrgency;
+  costCenterId?: string | null;
+  requester: string;
+  neededByDate: string; // YYYY-MM-DD
+  justification?: string;
+  status: PurchaseRequisitionStatus;
+  purchaseOrderId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
