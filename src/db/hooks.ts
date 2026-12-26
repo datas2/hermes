@@ -36,6 +36,8 @@ export function useFinanceData() {
   const employees = useLiveQuery(() => db.employees.orderBy('name').toArray(), [], []);
   const taxObligations = useLiveQuery(() => db.taxObligations.orderBy('dueDate').toArray(), [], []);
   const complianceDocs = useLiveQuery(() => db.complianceDocs.orderBy('updatedAt').reverse().toArray(), [], []);
+  const tickets = useLiveQuery(() => db.tickets.orderBy('createdAt').reverse().toArray(), [], []);
+  const npsSurveys = useLiveQuery(() => db.npsSurveys.orderBy('respondedAt').reverse().toArray(), [], []);
 
   return {
     accounts,
@@ -59,6 +61,8 @@ export function useFinanceData() {
     workOrders,
     employees,
     taxObligations,
-    complianceDocs
+    complianceDocs,
+    tickets,
+    npsSurveys
   };
 }

@@ -6,7 +6,7 @@ import { useTheme } from '../contexts/ThemeContext';
 export function LoginPage() {
   const { health, authError, devLogin } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const [devRole, setDevRole] = useState<'admin' | 'financeiro' | 'comercial' | 'compras'>('admin');
+  const [devRole, setDevRole] = useState<'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes'>('admin');
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-6 relative">
@@ -75,7 +75,7 @@ export function LoginPage() {
                 value={devRole}
                 onChange={(e) =>
                   setDevRole(
-                    e.target.value as 'admin' | 'financeiro' | 'comercial' | 'compras'
+                    e.target.value as 'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes'
                   )
                 }
                 className="text-base rounded-lg surface-elevated px-2 py-1 text-primary-theme"
@@ -84,6 +84,7 @@ export function LoginPage() {
                 <option value="financeiro">Financeiro</option>
                 <option value="comercial">Comercial</option>
                 <option value="compras">Compras</option>
+                <option value="operacoes">Operações &amp; CS</option>
               </select>
             </div>
             <button

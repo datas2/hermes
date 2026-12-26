@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'financeiro' | 'comercial' | 'compras';
+export type UserRole = 'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes';
 
 export interface ServerConfig {
   port: number;
@@ -11,7 +11,7 @@ export interface ServerConfig {
   allowDevLogin: boolean;
 }
 
-const VALID_ROLES = new Set<UserRole>(['admin', 'financeiro', 'comercial', 'compras']);
+const VALID_ROLES = new Set<UserRole>(['admin', 'financeiro', 'comercial', 'compras', 'operacoes']);
 
 export function parseAllowedEmails(raw: string | undefined): Map<string, UserRole> {
   const map = new Map<string, UserRole>();

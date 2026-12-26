@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'financeiro' | 'comercial' | 'compras';
+export type UserRole = 'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes';
 
 export interface UserSession {
   email: string;
@@ -143,6 +143,13 @@ export interface Partner {
   document?: string; // CPF/CNPJ
   email?: string;
   phone?: string;
+  zipCode?: string;
+  street?: string;
+  streetNumber?: string;
+  city?: string;
+  state?: string;
+  lat?: number;
+  lng?: number;
   notes?: string;
   active: boolean;
   createdAt: string;
@@ -414,4 +421,34 @@ export interface ComplianceDocument {
   notes?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type TicketPriority = 'low' | 'medium' | 'high' | 'critical';
+export type TicketStatus = 'open' | 'in_progress' | 'waiting_customer' | 'resolved';
+
+export interface SupportTicket {
+  id: string;
+  code: string;
+  title: string;
+  partnerId: string;
+  workOrderId?: string | null;
+  category: 'duvida' | 'problema' | 'solicitacao' | 'campo';
+  priority: TicketPriority;
+  status: TicketStatus;
+  assignee?: string;
+  slaDueAt: string; // ISO datetime or YYYY-MM-DDTHH:mm
+  resolvedAt?: string;
+  csatScore?: number; // 1-5
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NpsSurvey {
+  id: string;
+  partnerId: string;
+  score: number; // 0-10
+  comment?: string;
+  respondedAt: string; // YYYY-MM-DD
+  createdAt: string;
 }

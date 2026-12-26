@@ -16,10 +16,12 @@ import type {
   Employee,
   FinanceSettings,
   MessageTemplate,
+  NpsSurvey,
   OfxImport,
   OfxRule,
   Partner,
   PurchaseOrder,
+  SupportTicket,
   TaxObligation,
   Transaction,
   WorkOrder
@@ -49,6 +51,8 @@ export class HermesDB extends Dexie {
   employees!: Table<Employee, string>;
   taxObligations!: Table<TaxObligation, string>;
   complianceDocs!: Table<ComplianceDocument, string>;
+  tickets!: Table<SupportTicket, string>;
+  npsSurveys!: Table<NpsSurvey, string>;
 
   constructor() {
     super('hermes_finance_db');
@@ -202,6 +206,34 @@ export class HermesDB extends Dexie {
       employees: 'id, name, employmentType, active, updatedAt',
       taxObligations: 'id, competenceMonth, dueDate, status, updatedAt',
       complianceDocs: 'id, category, expiresAt, updatedAt'
+    });
+    this.version(9).stores({
+      accounts: 'id, name, type, active, updatedAt',
+      creditCards: 'id, name, accountId, active, updatedAt',
+      categories: 'id, name, dreGroup, type, active, updatedAt',
+      costCenters: 'id, name, code, active, updatedAt',
+      transactions:
+        'id, type, status, competenceDate, dueDate, settledDate, accountId, destinationAccountId, creditCardId, invoiceMonth, categoryId, costCenterId, partnerId, installmentGroupId, recurrenceGroupId, ofxFitId, ofxImportId, updatedAt',
+      attachments: 'id, transactionId, createdAt',
+      ofxImports: 'id, accountId, createdAt',
+      snapshots: 'id, &month, updatedAt',
+      partners: 'id, name, role, document, active, updatedAt',
+      budgets: 'id, month, categoryId, costCenterId, updatedAt',
+      closedMonths: 'month, closedAt',
+      financeSettings: 'id',
+      ofxRules: 'id, keyword, active, updatedAt',
+      catalogItems: 'id, name, type, active, updatedAt',
+      deals: 'id, stage, partnerId, source, nextFollowUpDate, ownerName, temperature, updatedAt',
+      dealActivities: 'id, dealId, createdAt',
+      messageTemplates: 'id, name, channel',
+      contracts: 'id, partnerId, status, endDate, updatedAt',
+      purchaseOrders: 'id, code, supplierId, status, expectedDeliveryDate, createdAt, updatedAt',
+      workOrders: 'id, code, stage, partnerId, dueDate, updatedAt',
+      employees: 'id, name, employmentType, active, updatedAt',
+      taxObligations: 'id, competenceMonth, dueDate, status, updatedAt',
+      complianceDocs: 'id, category, expiresAt, updatedAt',
+      tickets: 'id, code, partnerId, status, priority, slaDueAt, createdAt, updatedAt',
+      npsSurveys: 'id, partnerId, respondedAt, createdAt'
     });
   }
 }
@@ -429,7 +461,7 @@ interface SerializedAttachment {
 }
 
 export interface HermesBackupPayload {
-  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
   exportedAt: string;
   accounts: BankAccount[];
   creditCards: CreditCard[];
@@ -454,6 +486,8 @@ export interface HermesBackupPayload {
   employees?: Employee[];
   taxObligations?: TaxObligation[];
   complianceDocs?: ComplianceDocument[];
+  tickets?: SupportTicket[];
+  npsSurveys?: NpsSurvey[];
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -500,7 +534,9 @@ export async function exportBackupJson(): Promise<string> {
     workOrders,
     employees,
     taxObligations,
-    complianceDocs
+    complianceDocs,
+    tickets,
+    npsSurveys
   ] = await Promise.all([
     db.accounts.toArray(),
     db.creditCards.toArray(),
@@ -524,7 +560,9 @@ export async function exportBackupJson(): Promise<string> {
     db.workOrders.toArray(),
     db.employees.toArray(),
     db.taxObligations.toArray(),
-    db.complianceDocs.toArray()
+    db.complianceDocs.toArray(),
+    db.tickets.toArray(),
+    db.npsSurveys.toArray()
   ]);
 
   const serializedAttachments: SerializedAttachment[] = await Promise.all(
@@ -540,7 +578,7 @@ export async function exportBackupJson(): Promise<string> {
   );
 
   const payload: HermesBackupPayload = {
-    version: 8,
+    version: 9,
     exportedAt: new Date().toISOString(),
     accounts,
     creditCards,
@@ -564,7 +602,9 @@ export async function exportBackupJson(): Promise<string> {
     workOrders,
     employees,
     taxObligations,
-    complianceDocs
+    complianceDocs,
+    tickets,
+    npsSurveys
   };
 
   return JSON.stringify(payload, null, 2);
@@ -574,7 +614,7 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
   const parsed = JSON.parse(jsonText) as HermesBackupPayload;
   if (
     !parsed ||
-    ![1, 2, 3, 4, 5, 6, 7, 8].includes(parsed.version) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(parsed.version) ||
     !Array.isArray(parsed.transactions)
   ) {
     throw new Error('Arquivo de backup inválido ou incompatível.');
@@ -615,7 +655,9 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       db.workOrders,
       db.employees,
       db.taxObligations,
-      db.complianceDocs
+      db.complianceDocs,
+      db.tickets,
+      db.npsSurveys
     ],
     async () => {
       await Promise.all([
@@ -641,7 +683,9 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
         db.workOrders.clear(),
         db.employees.clear(),
         db.taxObligations.clear(),
-        db.complianceDocs.clear()
+        db.complianceDocs.clear(),
+        db.tickets.clear(),
+        db.npsSurveys.clear()
       ]);
 
       if (parsed.accounts?.length) await db.accounts.bulkPut(parsed.accounts);
@@ -667,6 +711,8 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       if (parsed.employees?.length) await db.employees.bulkPut(parsed.employees);
       if (parsed.taxObligations?.length) await db.taxObligations.bulkPut(parsed.taxObligations);
       if (parsed.complianceDocs?.length) await db.complianceDocs.bulkPut(parsed.complianceDocs);
+      if (parsed.tickets?.length) await db.tickets.bulkPut(parsed.tickets);
+      if (parsed.npsSurveys?.length) await db.npsSurveys.bulkPut(parsed.npsSurveys);
     }
   );
 

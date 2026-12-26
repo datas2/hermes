@@ -8,7 +8,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { FinanceHubPage, type FinanceSubTab } from './pages/FinanceHubPage';
 import { CommercialHubPage, type CommercialSubTab } from './pages/CommercialHubPage';
 import { PurchasingHubPage } from './pages/PurchasingHubPage';
-import { OperationsPage } from './pages/OperationsPage';
+import { OperationsHubPage, type OperationsSubTab } from './pages/OperationsHubPage';
 import { PeoplePage } from './pages/PeoplePage';
 import { FiscalPage } from './pages/FiscalPage';
 import { RegistryHubPage, type RegistrySubTab } from './pages/RegistryHubPage';
@@ -54,6 +54,7 @@ function HermesShell() {
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [financeSubTab, setFinanceSubTab] = useState<FinanceSubTab>('transactions');
   const [commercialSubTab, setCommercialSubTab] = useState<CommercialSubTab>('crm');
+  const [operationsSubTab, setOperationsSubTab] = useState<OperationsSubTab>('work_orders');
   const [registrySubTab, setRegistrySubTab] = useState<RegistrySubTab>('partners');
   const [seeded, setSeeded] = useState(false);
   const [seedError, setSeedError] = useState<string | null>(null);
@@ -70,6 +71,10 @@ function HermesShell() {
     if (user?.role === 'comercial') {
       if (!['commercial', 'operations', 'metrics', 'registry'].includes(activeTab)) {
         setActiveTab('commercial');
+      }
+    } else if (user?.role === 'operacoes') {
+      if (!['operations', 'metrics', 'registry'].includes(activeTab)) {
+        setActiveTab('operations');
       }
     } else if (user?.role === 'compras') {
       if (!['purchasing', 'metrics', 'registry'].includes(activeTab)) {
@@ -88,6 +93,8 @@ function HermesShell() {
       setFinanceSubTab(subTab as FinanceSubTab);
     } else if (tab === 'commercial' && subTab) {
       setCommercialSubTab(subTab as CommercialSubTab);
+    } else if (tab === 'operations' && subTab) {
+      setOperationsSubTab(subTab as OperationsSubTab);
     } else if (tab === 'registry' && subTab) {
       setRegistrySubTab(subTab as RegistrySubTab);
     }
@@ -132,7 +139,9 @@ function HermesShell() {
       {activeTab === 'commercial' && (
         <CommercialHubPage activeSubTab={commercialSubTab} onChangeSubTab={setCommercialSubTab} />
       )}
-      {activeTab === 'operations' && <OperationsPage />}
+      {activeTab === 'operations' && (
+        <OperationsHubPage activeSubTab={operationsSubTab} onChangeSubTab={setOperationsSubTab} />
+      )}
       {activeTab === 'purchasing' && <PurchasingHubPage />}
       {activeTab === 'people' && <PeoplePage />}
       {activeTab === 'fiscal' && <FiscalPage />}

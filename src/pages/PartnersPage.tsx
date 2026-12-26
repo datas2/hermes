@@ -3,6 +3,7 @@ import { Building2, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
 import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { computePartnerConcentration } from '../lib/mpmeAnalytics';
+import { geocodeAddress, lookupCep } from '../lib/geo';
 import { currentMonthISO, formatBRL, formatPercent } from '../lib/format';
 import { Modal } from '../components/Modal';
 import type { PartnerRole } from '../types/finance';
@@ -22,6 +23,11 @@ export function PartnersPage() {
   const [document, setDocument] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [zipCode, setZipCode] = useState('');
+  const [street, setStreet] = useState('');
+  const [streetNumber, setStreetNumber] = useState('');
+  const [city, setCity] = useState('');
+  const [stateUf, setStateUf] = useState('');
 
   const filtered = useMemo(() => {
     return partners.filter((p) => {
@@ -49,32 +55,51 @@ export function PartnersPage() {
     [transactions, partners, selectedMonth]
   );
 
+  const handleCepBlur = async () => {
+    const found = await lookupCep(zipCode);
+    if (!found) return;
+    if (found.street && !street) setStreet(found.street);
+    if (found.city) setCity(found.city);
+    if (found.state) setStateUf(found.state);
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
     const now = new Date().toISOString();
+    const cleanCity = city.trim() || undefined;
+    const cleanState = stateUf.trim().toUpperCase() || undefined;
+    const cleanStreet = street.trim() || undefined;
+    const coords =
+      cleanCity || cleanState
+        ? await geocodeAddress({ street: cleanStreet, city: cleanCity, state: cleanState })
+        : null;
+
+    const basePayload = {
+      name: name.trim(),
+      role,
+      contactPerson: contactPerson.trim() || undefined,
+      document: document.trim() || undefined,
+      email: email.trim() || undefined,
+      phone: phone.trim() || undefined,
+      zipCode: zipCode.trim() || undefined,
+      street: cleanStreet,
+      streetNumber: streetNumber.trim() || undefined,
+      city: cleanCity,
+      state: cleanState,
+      lat: coords?.lat,
+      lng: coords?.lng,
+      updatedAt: now
+    };
+
     if (editingPartnerId) {
-      await db.partners.update(editingPartnerId, {
-        name: name.trim(),
-        role,
-        contactPerson: contactPerson.trim() || undefined,
-        document: document.trim() || undefined,
-        email: email.trim() || undefined,
-        phone: phone.trim() || undefined,
-        updatedAt: now
-      });
+      await db.partners.update(editingPartnerId, basePayload);
     } else {
       await db.partners.put({
         id: crypto.randomUUID(),
-        name: name.trim(),
-        role,
-        contactPerson: contactPerson.trim() || undefined,
-        document: document.trim() || undefined,
-        email: email.trim() || undefined,
-        phone: phone.trim() || undefined,
+        ...basePayload,
         active: true,
-        createdAt: now,
-        updatedAt: now
+        createdAt: now
       });
     }
     setEditingPartnerId(null);
@@ -83,6 +108,11 @@ export function PartnersPage() {
     setDocument('');
     setEmail('');
     setPhone('');
+    setZipCode('');
+    setStreet('');
+    setStreetNumber('');
+    setCity('');
+    setStateUf('');
     setModalOpen(false);
   };
 
@@ -183,6 +213,11 @@ export function PartnersPage() {
             setDocument('');
             setEmail('');
             setPhone('');
+            setZipCode('');
+            setStreet('');
+            setStreetNumber('');
+            setCity('');
+            setStateUf('');
             setModalOpen(true);
           }}
           className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5"
@@ -245,6 +280,11 @@ export function PartnersPage() {
                           setDocument(p.document || '');
                           setEmail(p.email || '');
                           setPhone(p.phone || '');
+                          setZipCode(p.zipCode || '');
+                          setStreet(p.street || '');
+                          setStreetNumber(p.streetNumber || '');
+                          setCity(p.city || '');
+                          setStateUf(p.state || '');
                           setModalOpen(true);
                         }}
                         className="p-1.5 rounded-lg text-secondary-theme hover:text-cyan-400 hover:bg-cyan-500/10 mr-1"
@@ -338,6 +378,57 @@ export function PartnersPage() {
                 onChange={(e) => setPhone(e.target.value)}
                 className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
               />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">CEP (busca automática)</label>
+              <input
+                type="text"
+                value={zipCode}
+                onChange={(e) => setZipCode(e.target.value)}
+                onBlur={() => void handleCepBlur()}
+                placeholder="01310-100"
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">UF (Estado)</label>
+              <input
+                type="text"
+                maxLength={2}
+                value={stateUf}
+                onChange={(e) => setStateUf(e.target.value.toUpperCase())}
+                placeholder="SP"
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme uppercase"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Cidade</label>
+              <input
+                type="text"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="São Paulo"
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Logradouro &amp; Número</label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={street}
+                  onChange={(e) => setStreet(e.target.value)}
+                  placeholder="Av. Paulista"
+                  className="flex-1 surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                />
+                <input
+                  type="text"
+                  value={streetNumber}
+                  onChange={(e) => setStreetNumber(e.target.value)}
+                  placeholder="Nº"
+                  className="w-20 surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
             </div>
           </div>
 

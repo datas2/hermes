@@ -1,10 +1,11 @@
 import { useEffect, useMemo } from 'react';
-import { Boxes, Users } from 'lucide-react';
+import { Boxes, MapPin, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { PartnersPage } from './PartnersPage';
 import { CatalogPage } from './CatalogPage';
+import { CustomerMapPage } from './CustomerMapPage';
 
-export type RegistrySubTab = 'partners' | 'catalog';
+export type RegistrySubTab = 'partners' | 'catalog' | 'map';
 
 export function RegistryHubPage({
   activeSubTab,
@@ -18,7 +19,9 @@ export function RegistryHubPage({
 
   const allowedTabs = useMemo<RegistrySubTab[]>(() => {
     if (role === 'financeiro') return ['partners'];
-    return ['partners', 'catalog'];
+    if (role === 'compras') return ['partners', 'catalog'];
+    if (role === 'operacoes') return ['partners', 'map'];
+    return ['partners', 'catalog', 'map'];
   }, [role]);
 
   useEffect(() => {
@@ -29,7 +32,8 @@ export function RegistryHubPage({
 
   const tabMeta: Record<RegistrySubTab, { label: string; icon: typeof Users }> = {
     partners: { label: 'Parceiros (Clientes & Fornecedores)', icon: Users },
-    catalog: { label: 'Catálogo & Estoque', icon: Boxes }
+    catalog: { label: 'Catálogo & Estoque', icon: Boxes },
+    map: { label: 'Mapa de Clientes', icon: MapPin }
   };
 
   return (
@@ -60,6 +64,7 @@ export function RegistryHubPage({
 
       {activeSubTab === 'partners' && <PartnersPage />}
       {activeSubTab === 'catalog' && allowedTabs.includes('catalog') && <CatalogPage />}
+      {activeSubTab === 'map' && allowedTabs.includes('map') && <CustomerMapPage />}
     </div>
   );
 }

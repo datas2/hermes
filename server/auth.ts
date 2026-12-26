@@ -208,7 +208,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ServerConfig): 
     const body = (req.body || {}) as { email?: string; role?: UserRole };
     const email = (body.email || 'admin@hermes.local').trim().toLowerCase();
     const role: UserRole =
-      body.role && ['admin', 'financeiro', 'comercial', 'compras'].includes(body.role)
+      body.role && ['admin', 'financeiro', 'comercial', 'compras', 'operacoes'].includes(body.role)
         ? body.role
         : 'admin';
 
