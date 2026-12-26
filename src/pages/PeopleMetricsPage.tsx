@@ -20,10 +20,17 @@ import {
   YAxis
 } from 'recharts';
 import { useFinanceData } from '../db/hooks';
+import { useAuth } from '../contexts/AuthContext';
 import { computePeopleAnalytics } from '../lib/peoplePayroll';
+import {
+  computeManagerTerminationRanking,
+  computeTerminationBreakdown
+} from '../lib/peopleCareer';
 import { formatBRL, formatMonthBR, todayISO } from '../lib/format';
 
 export function PeopleMetricsPage() {
+  const { user } = useAuth();
+  const isHrOrAdmin = user?.role === 'admin' || user?.role === 'rh';
   const {
     employees,
     payrollRuns,
@@ -33,6 +40,16 @@ export function PeopleMetricsPage() {
     financeSettings
   } = useFinanceData();
   const today = todayISO();
+
+  const terminationBreakdown = useMemo(
+    () => (isHrOrAdmin ? computeTerminationBreakdown(employees) : []),
+    [isHrOrAdmin, employees]
+  );
+
+  const managerTerminationRanking = useMemo(
+    () => (isHrOrAdmin ? computeManagerTerminationRanking(employees) : []),
+    [isHrOrAdmin, employees]
+  );
 
   const analytics = useMemo(
     () =>
@@ -237,6 +254,75 @@ export function PeopleMetricsPage() {
           </div>
         </div>
       </div>
+
+      {/* Motivos de Desligamento & Ranking por Gestor (Apenas RH e Admin) */}
+      {isHrOrAdmin && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="surface-card rounded-2xl p-5 space-y-3">
+            <h3 className="text-lg font-semibold text-primary-theme flex items-center gap-2">
+              <UserMinus className="w-5 h-5 text-rose-400" />
+              Motivos de Desligamento (Restrito RH &amp; Admin)
+            </h3>
+            {terminationBreakdown.length === 0 ? (
+              <p className="text-base text-secondary-theme">
+                Nenhum desligamento registrado até o momento.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {terminationBreakdown.map((row) => (
+                  <div
+                    key={row.category}
+                    className="surface-elevated rounded-xl px-4 py-3 flex items-center justify-between text-base"
+                  >
+                    <span className="font-medium text-primary-theme">{row.label}</span>
+                    <span className="font-semibold text-rose-400">
+                      {row.count} ({row.sharePct}%)
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="surface-card rounded-2xl p-5 space-y-3">
+            <h3 className="text-lg font-semibold text-primary-theme flex items-center gap-2">
+              <Users className="w-5 h-5 text-amber-400" />
+              Desligamentos por Gestor (Restrito RH &amp; Admin)
+            </h3>
+            {managerTerminationRanking.length === 0 ? (
+              <p className="text-base text-secondary-theme">
+                Nenhum desligamento vinculado a gestores ainda.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {managerTerminationRanking.map((m, idx) => (
+                  <div
+                    key={m.managerName}
+                    className="surface-elevated rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-base"
+                  >
+                    <div>
+                      <div className="font-semibold text-primary-theme">
+                        {idx + 1}. {m.managerName}
+                      </div>
+                      <div className="text-secondary-theme">
+                        Ativos: {m.activeReports} • Principal motivo: {m.topReasonLabel || '—'}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-bold text-rose-400">
+                        {m.terminatedCount} desligamento(s)
+                      </div>
+                      <div className="text-amber-400 font-semibold">
+                        Turnover: {m.turnoverPct}%
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

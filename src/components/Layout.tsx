@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../db/database';
 import {
   LayoutDashboard,
   Wallet,
@@ -50,23 +52,30 @@ const NAV_ITEMS: Array<{
   id: NavTab;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  roles: Array<'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes'>;
+  roles: Array<'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh'>;
 }> = [
   { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard, roles: ['admin', 'financeiro'] },
   { id: 'finance', label: 'Financeiro', icon: Wallet, roles: ['admin', 'financeiro'] },
   { id: 'commercial', label: 'Comercial', icon: Briefcase, roles: ['admin', 'comercial'] },
   { id: 'operations', label: 'Operações & CS', icon: ClipboardList, roles: ['admin', 'comercial', 'operacoes'] },
   { id: 'purchasing', label: 'Compras', icon: ShoppingCart, roles: ['admin', 'compras'] },
-  { id: 'people', label: 'Pessoas & Folha', icon: Users, roles: ['admin', 'financeiro'] },
+  { id: 'people', label: 'Pessoas & Folha', icon: Users, roles: ['admin', 'financeiro', 'rh'] },
   { id: 'fiscal', label: 'Fiscal & Documentos', icon: CalendarCheck, roles: ['admin', 'financeiro'] },
-  { id: 'metrics', label: 'Métricas', icon: BarChart3, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes'] },
-  { id: 'registry', label: 'Cadastros', icon: FolderKanban, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes'] },
+  { id: 'metrics', label: 'Métricas', icon: BarChart3, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh'] },
+  { id: 'registry', label: 'Cadastros', icon: FolderKanban, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh'] },
   { id: 'settings', label: 'Configurações', icon: Settings, roles: ['admin', 'financeiro'] }
 ];
 
 export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const employees = useLiveQuery(() => db.employees.toArray(), [], []);
+  const isActiveSelfEmployee = Boolean(
+    user?.email &&
+      employees.some(
+        (e) => e.active && e.email && e.email.trim().toLowerCase() === user.email.trim().toLowerCase()
+      )
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [showPersistenceBanner, setShowPersistenceBanner] = useState(
@@ -131,7 +140,9 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
                     ? 'Compras'
                     : user?.role === 'operacoes'
                       ? 'Operações'
-                      : 'Gestão'}{' '}
+                      : user?.role === 'rh'
+                        ? 'RH & Pessoas'
+                        : 'Gestão'}{' '}
                 • {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v0.8.0'}
               </span>
             </div>
@@ -146,9 +157,20 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
         </div>
 
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.filter((item) => !user || item.roles.includes(user.role)).map((item) => {
+          {NAV_ITEMS.filter(
+            (item) =>
+              !user ||
+              item.roles.includes(user.role) ||
+              (item.id === 'people' && isActiveSelfEmployee)
+          ).map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
+            const displayLabel =
+              item.id === 'people' &&
+              user &&
+              !['admin', 'financeiro', 'rh'].includes(user.role)
+                ? 'Meu Desenvolvimento'
+                : item.label;
             return (
               <button
                 key={item.id}
@@ -164,7 +186,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <span className="truncate">{displayLabel}</span>
               </button>
             );
           })}

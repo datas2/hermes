@@ -15,6 +15,7 @@ export function MetricsHubPage() {
 
   const allowedAreas = useMemo<MetricsArea[]>(() => {
     if (role === 'admin') return ['financeiro', 'comercial', 'operacoes', 'compras', 'pessoas'];
+    if (role === 'rh') return ['pessoas', 'operacoes'];
     if (role === 'financeiro') return ['financeiro', 'pessoas'];
     if (role === 'comercial') return ['comercial', 'operacoes'];
     if (role === 'operacoes') return ['operacoes'];

@@ -1,9 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Banknote,
   Calendar,
+  Compass,
   Eye,
   EyeOff,
+  Network,
   Pencil,
   Plus,
   ShieldCheck,
@@ -27,9 +29,15 @@ import { currentMonthISO, formatBRL, formatDateBR, parseBRLInput, todayISO } fro
 import { Modal } from '../components/Modal';
 import { PayrollClosingPage } from './PayrollClosingPage';
 import { LeaveManagementPage } from './LeaveManagementPage';
-import type { Employee, EmploymentType } from '../types/finance';
+import { PeopleDevelopmentPage } from './PeopleDevelopmentPage';
+import { OrgChartPage } from './OrgChartPage';
+import {
+  resolveDevelopmentAccess,
+  TERMINATION_CATEGORY_LABELS
+} from '../lib/peopleCareer';
+import type { Employee, EmploymentType, TerminationCategory } from '../types/finance';
 
-type PeopleSubTab = 'team' | 'payroll' | 'leaves';
+type PeopleSubTab = 'team' | 'payroll' | 'leaves' | 'org' | 'development';
 
 const TYPE_LABELS: Record<EmploymentType, string> = {
   clt: 'CLT',
@@ -44,8 +52,22 @@ export function PeoplePage() {
   const curMonth = currentMonthISO();
   const today = todayISO();
   const isAdmin = user?.role === 'admin';
+  const isHrOrAdmin = user?.role === 'admin' || user?.role === 'rh';
+  const canManagePayrollArea = isHrOrAdmin || user?.role === 'financeiro';
+  const devAccess = useMemo(() => resolveDevelopmentAccess(user, employees), [user, employees]);
+  const canSeeDevelopment = devAccess.canManageAll || devAccess.accessibleEmployeeIds.length > 0;
 
-  const [activeTab, setActiveTab] = useState<PeopleSubTab>('team');
+  const [activeTab, setActiveTab] = useState<PeopleSubTab>(
+    canManagePayrollArea ? 'team' : 'development'
+  );
+
+  useEffect(() => {
+    if (!canManagePayrollArea && activeTab !== 'development') {
+      setActiveTab('development');
+    } else if (activeTab === 'development' && !canSeeDevelopment) {
+      setActiveTab('team');
+    }
+  }, [canManagePayrollArea, canSeeDevelopment, activeTab]);
   const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | 'all'>('active');
   const [revealedPixIds, setRevealedPixIds] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -69,6 +91,7 @@ export function PeoplePage() {
   // Termination Modal
   const [terminatingEmp, setTerminatingEmp] = useState<Employee | null>(null);
   const [terminationDate, setTerminationDate] = useState(today);
+  const [terminationCategory, setTerminationCategory] = useState<TerminationCategory>('resignation');
   const [terminationReason, setTerminationReason] = useState('');
 
   const rates = useMemo(() => resolvePayrollRates(financeSettings), [financeSettings]);
@@ -198,7 +221,8 @@ export function PeoplePage() {
     await db.employees.update(terminatingEmp.id, {
       active: false,
       terminationDate,
-      terminationReason: terminationReason.trim() || 'Desligamento',
+      terminationCategory,
+      terminationReason: terminationReason.trim() || TERMINATION_CATEGORY_LABELS[terminationCategory],
       updatedAt: new Date().toISOString()
     });
     setFeedback(`${terminatingEmp.name} marcado como desligado em ${formatDateBR(terminationDate)}.`);
@@ -209,48 +233,80 @@ export function PeoplePage() {
     <div className="space-y-6">
       {/* Sub-abas do Módulo */}
       <div className="surface-card rounded-2xl p-2 flex flex-wrap gap-2 no-print">
-        <button
-          type="button"
-          onClick={() => setActiveTab('team')}
-          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-base font-semibold transition ${
-            activeTab === 'team'
-              ? 'bg-emerald-500 text-slate-950'
-              : 'text-secondary-theme hover:text-primary-theme'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          Equipe &amp; Contratos
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('payroll')}
-          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-base font-semibold transition ${
-            activeTab === 'payroll'
-              ? 'bg-emerald-500 text-slate-950'
-              : 'text-secondary-theme hover:text-primary-theme'
-          }`}
-        >
-          <Banknote className="w-4 h-4" />
-          Fechamento de Folha &amp; Comissões
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('leaves')}
-          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-base font-semibold transition ${
-            activeTab === 'leaves'
-              ? 'bg-emerald-500 text-slate-950'
-              : 'text-secondary-theme hover:text-primary-theme'
-          }`}
-        >
-          <Calendar className="w-4 h-4" />
-          Férias &amp; Ausências
-        </button>
+        {canManagePayrollArea && (
+          <>
+            <button
+              type="button"
+              onClick={() => setActiveTab('team')}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-base font-semibold transition ${
+                activeTab === 'team'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-secondary-theme hover:text-primary-theme'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              Equipe &amp; Contratos
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('payroll')}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-base font-semibold transition ${
+                activeTab === 'payroll'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-secondary-theme hover:text-primary-theme'
+              }`}
+            >
+              <Banknote className="w-4 h-4" />
+              Fechamento de Folha &amp; Comissões
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('leaves')}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-base font-semibold transition ${
+                activeTab === 'leaves'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-secondary-theme hover:text-primary-theme'
+              }`}
+            >
+              <Calendar className="w-4 h-4" />
+              Férias &amp; Ausências
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('org')}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-base font-semibold transition ${
+                activeTab === 'org'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-secondary-theme hover:text-primary-theme'
+              }`}
+            >
+              <Network className="w-4 h-4" />
+              Organograma
+            </button>
+          </>
+        )}
+        {canSeeDevelopment && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('development')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-base font-semibold transition ${
+              activeTab === 'development'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-secondary-theme hover:text-primary-theme'
+            }`}
+          >
+            <Compass className="w-4 h-4" />
+            {isHrOrAdmin ? 'Desenvolvimento, 1:1 & Carreira' : 'Meu Desenvolvimento'}
+          </button>
+        )}
       </div>
 
-      {activeTab === 'payroll' && <PayrollClosingPage />}
-      {activeTab === 'leaves' && <LeaveManagementPage />}
+      {activeTab === 'payroll' && canManagePayrollArea && <PayrollClosingPage />}
+      {activeTab === 'leaves' && canManagePayrollArea && <LeaveManagementPage />}
+      {activeTab === 'org' && canManagePayrollArea && <OrgChartPage />}
+      {activeTab === 'development' && canSeeDevelopment && <PeopleDevelopmentPage />}
 
-      {activeTab === 'team' && (
+      {activeTab === 'team' && canManagePayrollArea && (
         <>
           {/* KPIs */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -681,7 +737,21 @@ export function PeoplePage() {
             />
           </div>
           <div>
-            <label className="block text-secondary-theme mb-1">Motivo (p/ indicador de Turnover)</label>
+            <label className="block text-secondary-theme mb-1">Categoria do Desligamento</label>
+            <select
+              value={terminationCategory}
+              onChange={(e) => setTerminationCategory(e.target.value as TerminationCategory)}
+              className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+            >
+              {(Object.keys(TERMINATION_CATEGORY_LABELS) as TerminationCategory[]).map((cat) => (
+                <option key={cat} value={cat}>
+                  {TERMINATION_CATEGORY_LABELS[cat]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-secondary-theme mb-1">Detalhamento / Observações</label>
             <input
               type="text"
               value={terminationReason}

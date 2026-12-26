@@ -69,16 +69,20 @@ function HermesShell() {
 
   useEffect(() => {
     if (user?.role === 'comercial') {
-      if (!['commercial', 'operations', 'metrics', 'registry'].includes(activeTab)) {
+      if (!['commercial', 'operations', 'people', 'metrics', 'registry'].includes(activeTab)) {
         setActiveTab('commercial');
       }
     } else if (user?.role === 'operacoes') {
-      if (!['operations', 'metrics', 'registry'].includes(activeTab)) {
+      if (!['operations', 'people', 'metrics', 'registry'].includes(activeTab)) {
         setActiveTab('operations');
       }
     } else if (user?.role === 'compras') {
-      if (!['purchasing', 'metrics', 'registry'].includes(activeTab)) {
+      if (!['purchasing', 'people', 'metrics', 'registry'].includes(activeTab)) {
         setActiveTab('purchasing');
+      }
+    } else if (user?.role === 'rh') {
+      if (!['people', 'metrics', 'registry'].includes(activeTab)) {
+        setActiveTab('people');
       }
     } else if (user?.role === 'financeiro') {
       if (['commercial', 'operations', 'purchasing'].includes(activeTab)) {

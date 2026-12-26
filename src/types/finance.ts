@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes';
+export type UserRole = 'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh';
 
 export interface UserSession {
   email: string;
@@ -427,6 +427,12 @@ export interface WorkOrder {
 }
 
 export type EmploymentType = 'clt' | 'pj' | 'socio' | 'estagio';
+export type TerminationCategory =
+  | 'resignation'
+  | 'performance'
+  | 'cost_reduction'
+  | 'contract_end'
+  | 'other';
 
 export interface Employee {
   id: string;
@@ -439,8 +445,11 @@ export interface Employee {
   monthlyCompensationCents: number;
   benefitsCents?: number;
   costCenterId?: string | null;
+  careerTrackId?: string | null;
+  careerLevelOrder?: number;
   admissionDate: string; // YYYY-MM-DD
   terminationDate?: string; // YYYY-MM-DD
+  terminationCategory?: TerminationCategory;
   terminationReason?: string;
   documentMasked?: string; // e.g. ***.902.123-**
   documentHash?: string; // SHA-256 hex
@@ -448,6 +457,67 @@ export interface Employee {
   active: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CareerLevel {
+  order: number;
+  name: string; // Ex.: Júnior I, Pleno, Sênior
+  minRaisePercent: number; // % mínimo de aumento ao atingir este nível
+  qualifications: string[];
+}
+
+export interface CareerTrack {
+  id: string;
+  name: string;
+  department?: string;
+  levels: CareerLevel[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OneOnOneActionItem {
+  id: string;
+  label: string;
+  done: boolean;
+}
+
+export interface OneOnOneMeeting {
+  id: string;
+  employeeId: string;
+  conductorName: string;
+  meetingDate: string; // YYYY-MM-DD
+  moodScore: number; // 1..5
+  agendaAndNotes: string;
+  privateHrNotes?: string; // visível apenas para RH e Admin
+  actionItems: OneOnOneActionItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmployeeCertification {
+  id: string;
+  employeeId: string;
+  name: string;
+  issuer: string;
+  issuedAt: string; // YYYY-MM-DD
+  expiresAt?: string; // YYYY-MM-DD
+  credentialUrlOrCode?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SalaryAdjustment {
+  id: string;
+  employeeId: string;
+  effectiveDate: string; // YYYY-MM-DD
+  previousSalaryCents: number;
+  newSalaryCents: number;
+  raisePercent: number;
+  reason: string;
+  targetLevelName?: string;
+  metMinimumRaise?: boolean;
+  approvedBy?: string;
+  createdAt: string;
 }
 
 export type PayrollRunStatus = 'draft' | 'closed';

@@ -56,6 +56,22 @@ export function useFinanceData() {
     [],
     []
   );
+  const careerTracks = useLiveQuery(() => db.careerTracks.orderBy('name').toArray(), [], []);
+  const oneOnOnes = useLiveQuery(
+    () => db.oneOnOnes.orderBy('meetingDate').reverse().toArray(),
+    [],
+    []
+  );
+  const certifications = useLiveQuery(
+    () => db.certifications.orderBy('updatedAt').reverse().toArray(),
+    [],
+    []
+  );
+  const salaryAdjustments = useLiveQuery(
+    () => db.salaryAdjustments.orderBy('effectiveDate').reverse().toArray(),
+    [],
+    []
+  );
 
   return {
     accounts,
@@ -87,6 +103,10 @@ export function useFinanceData() {
     knowledgeArticles,
     purchaseRequisitions,
     payrollRuns,
-    leaveRecords
+    leaveRecords,
+    careerTracks,
+    oneOnOnes,
+    certifications,
+    salaryAdjustments
   };
 }
