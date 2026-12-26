@@ -14,7 +14,10 @@ interface AuthContextValue {
   authError: string | null;
   refreshUser: () => Promise<void>;
   logout: () => Promise<void>;
-  devLogin: (email?: string, role?: 'admin' | 'financeiro' | 'comercial') => Promise<void>;
+  devLogin: (
+    email?: string,
+    role?: 'admin' | 'financeiro' | 'comercial' | 'compras'
+  ) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -75,7 +78,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const devLogin = async (
     email = 'admin@hermes.local',
-    role: 'admin' | 'financeiro' | 'comercial' = 'admin'
+    role: 'admin' | 'financeiro' | 'comercial' | 'compras' = 'admin'
   ) => {
     const res = await fetch('/api/auth/dev-login', {
       method: 'POST',

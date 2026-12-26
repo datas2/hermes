@@ -4,7 +4,7 @@ import { db, exportBackupJson, importBackupJson } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { useAuth } from '../contexts/AuthContext';
 import { loadDemoData } from '../lib/demoSeed';
-import { currentMonthISO, formatDateBR, formatMonthBR } from '../lib/format';
+import { currentMonthISO, formatDateBR, formatMonthBR, parseBRLInput } from '../lib/format';
 import type { DreGroup } from '../types/finance';
 
 const DRE_GROUP_LABELS: Record<DreGroup, string> = {
@@ -24,6 +24,9 @@ export function SettingsPage() {
   const [monthToClose, setMonthToClose] = useState(currentMonthISO());
   const [reserveMonths, setReserveMonths] = useState(
     () => financeSettings?.emergencyReserveMonths ?? 6
+  );
+  const [approvalLimitInput, setApprovalLimitInput] = useState(() =>
+    ((financeSettings?.purchaseApprovalLimitCents ?? 500_000) / 100).toFixed(2).replace('.', ',')
   );
 
   const [newCatName, setNewCatName] = useState('');
@@ -117,9 +120,11 @@ export function SettingsPage() {
     await db.financeSettings.put({
       id: 'default',
       emergencyReserveMonths: Math.max(1, Math.min(24, reserveMonths)),
+      monthlySalesTargetCents: financeSettings?.monthlySalesTargetCents,
+      purchaseApprovalLimitCents: parseBRLInput(approvalLimitInput),
       updatedAt: new Date().toISOString()
     });
-    setStatusMessage('Meta de reserva de emergência atualizada.');
+    setStatusMessage('Parâmetros de Reserva e Alçada de Compras atualizados.');
   };
 
   return (
@@ -265,11 +270,22 @@ export function SettingsPage() {
                 className="w-32 surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
               />
             </div>
+            <div>
+              <label className="block text-base text-secondary-theme mb-1">
+                Alçada Compras (R$)
+              </label>
+              <input
+                type="text"
+                value={approvalLimitInput}
+                onChange={(e) => setApprovalLimitInput(e.target.value)}
+                className="w-36 surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
+              />
+            </div>
             <button
               type="submit"
               className="rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2"
             >
-              Salvar Meta
+              Salvar
             </button>
           </form>
         </div>

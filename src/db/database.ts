@@ -17,6 +17,7 @@ import type {
   OfxImport,
   OfxRule,
   Partner,
+  PurchaseOrder,
   Transaction
 } from '../types/finance';
 
@@ -39,6 +40,7 @@ export class HermesDB extends Dexie {
   dealActivities!: Table<DealActivity, string>;
   messageTemplates!: Table<MessageTemplate, string>;
   contracts!: Table<CustomerContract, string>;
+  purchaseOrders!: Table<PurchaseOrder, string>;
 
   constructor() {
     super('hermes_finance_db');
@@ -122,6 +124,28 @@ export class HermesDB extends Dexie {
       dealActivities: 'id, dealId, createdAt',
       messageTemplates: 'id, name, channel',
       contracts: 'id, partnerId, status, endDate, updatedAt'
+    });
+    this.version(6).stores({
+      accounts: 'id, name, type, active, updatedAt',
+      creditCards: 'id, name, accountId, active, updatedAt',
+      categories: 'id, name, dreGroup, type, active, updatedAt',
+      costCenters: 'id, name, code, active, updatedAt',
+      transactions:
+        'id, type, status, competenceDate, dueDate, settledDate, accountId, destinationAccountId, creditCardId, invoiceMonth, categoryId, costCenterId, partnerId, installmentGroupId, recurrenceGroupId, ofxFitId, ofxImportId, updatedAt',
+      attachments: 'id, transactionId, createdAt',
+      ofxImports: 'id, accountId, createdAt',
+      snapshots: 'id, &month, updatedAt',
+      partners: 'id, name, role, document, active, updatedAt',
+      budgets: 'id, month, categoryId, costCenterId, updatedAt',
+      closedMonths: 'month, closedAt',
+      financeSettings: 'id',
+      ofxRules: 'id, keyword, active, updatedAt',
+      catalogItems: 'id, name, type, active, updatedAt',
+      deals: 'id, stage, partnerId, source, nextFollowUpDate, ownerName, temperature, updatedAt',
+      dealActivities: 'id, dealId, createdAt',
+      messageTemplates: 'id, name, channel',
+      contracts: 'id, partnerId, status, endDate, updatedAt',
+      purchaseOrders: 'id, code, supplierId, status, expectedDeliveryDate, updatedAt'
     });
   }
 }
@@ -349,7 +373,7 @@ interface SerializedAttachment {
 }
 
 export interface HermesBackupPayload {
-  version: 1 | 2 | 3 | 4 | 5;
+  version: 1 | 2 | 3 | 4 | 5 | 6;
   exportedAt: string;
   accounts: BankAccount[];
   creditCards: CreditCard[];
@@ -369,6 +393,7 @@ export interface HermesBackupPayload {
   dealActivities?: DealActivity[];
   messageTemplates?: MessageTemplate[];
   contracts?: CustomerContract[];
+  purchaseOrders?: PurchaseOrder[];
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -410,7 +435,8 @@ export async function exportBackupJson(): Promise<string> {
     deals,
     dealActivities,
     messageTemplates,
-    contracts
+    contracts,
+    purchaseOrders
   ] = await Promise.all([
     db.accounts.toArray(),
     db.creditCards.toArray(),
@@ -429,7 +455,8 @@ export async function exportBackupJson(): Promise<string> {
     db.deals.toArray(),
     db.dealActivities.toArray(),
     db.messageTemplates.toArray(),
-    db.contracts.toArray()
+    db.contracts.toArray(),
+    db.purchaseOrders.toArray()
   ]);
 
   const serializedAttachments: SerializedAttachment[] = await Promise.all(
@@ -445,7 +472,7 @@ export async function exportBackupJson(): Promise<string> {
   );
 
   const payload: HermesBackupPayload = {
-    version: 5,
+    version: 6,
     exportedAt: new Date().toISOString(),
     accounts,
     creditCards,
@@ -464,7 +491,8 @@ export async function exportBackupJson(): Promise<string> {
     deals,
     dealActivities,
     messageTemplates,
-    contracts
+    contracts,
+    purchaseOrders
   };
 
   return JSON.stringify(payload, null, 2);
@@ -474,7 +502,7 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
   const parsed = JSON.parse(jsonText) as HermesBackupPayload;
   if (
     !parsed ||
-    ![1, 2, 3, 4, 5].includes(parsed.version) ||
+    ![1, 2, 3, 4, 5, 6].includes(parsed.version) ||
     !Array.isArray(parsed.transactions)
   ) {
     throw new Error('Arquivo de backup inválido ou incompatível.');
@@ -510,7 +538,8 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       db.deals,
       db.dealActivities,
       db.messageTemplates,
-      db.contracts
+      db.contracts,
+      db.purchaseOrders
     ],
     async () => {
       await Promise.all([
@@ -531,7 +560,8 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
         db.deals.clear(),
         db.dealActivities.clear(),
         db.messageTemplates.clear(),
-        db.contracts.clear()
+        db.contracts.clear(),
+        db.purchaseOrders.clear()
       ]);
 
       if (parsed.accounts?.length) await db.accounts.bulkPut(parsed.accounts);
@@ -552,6 +582,7 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       if (parsed.dealActivities?.length) await db.dealActivities.bulkPut(parsed.dealActivities);
       if (parsed.messageTemplates?.length) await db.messageTemplates.bulkPut(parsed.messageTemplates);
       if (parsed.contracts?.length) await db.contracts.bulkPut(parsed.contracts);
+      if (parsed.purchaseOrders?.length) await db.purchaseOrders.bulkPut(parsed.purchaseOrders);
     }
   );
 

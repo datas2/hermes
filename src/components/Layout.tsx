@@ -9,8 +9,8 @@ import {
   Boxes,
   FileCheck2,
   Landmark,
-  LineChart,
   Settings,
+  ShoppingCart,
   Sliders,
   Target,
   Users,
@@ -38,7 +38,7 @@ export type NavTab =
   | 'crm'
   | 'catalog'
   | 'contracts'
-  | 'commercial_metrics'
+  | 'purchasing'
   | 'partners'
   | 'accounts'
   | 'settings';
@@ -58,21 +58,21 @@ const NAV_ITEMS: Array<{
   id: NavTab;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  roles: Array<'admin' | 'financeiro' | 'comercial'>;
+  roles: Array<'admin' | 'financeiro' | 'comercial' | 'compras'>;
 }> = [
   { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard, roles: ['admin', 'financeiro'] },
   { id: 'transactions', label: 'Entradas & Saídas', icon: ArrowLeftRight, roles: ['admin', 'financeiro'] },
   { id: 'cashflow', label: 'Fluxo de Caixa', icon: TrendingUp, roles: ['admin', 'financeiro'] },
   { id: 'reconciliation', label: 'Conciliação OFX', icon: FileSpreadsheet, roles: ['admin', 'financeiro'] },
-  { id: 'metrics', label: 'Métricas (Status Invest)', icon: BarChart3, roles: ['admin', 'financeiro'] },
   { id: 'simulator', label: 'Simulador ("E se...")', icon: Sliders, roles: ['admin', 'financeiro'] },
   { id: 'budget', label: 'Orçamento & Aging', icon: Target, roles: ['admin', 'financeiro'] },
   { id: 'accounts', label: 'Contas & Cartões', icon: Landmark, roles: ['admin', 'financeiro'] },
   { id: 'crm', label: 'Funil CRM & Propostas', icon: Briefcase, roles: ['admin', 'comercial'] },
-  { id: 'catalog', label: 'Catálogo & Estoque', icon: Boxes, roles: ['admin', 'comercial'] },
   { id: 'contracts', label: 'Contratos & Churn', icon: FileCheck2, roles: ['admin', 'comercial'] },
-  { id: 'commercial_metrics', label: 'Métricas Comerciais', icon: LineChart, roles: ['admin', 'comercial'] },
-  { id: 'partners', label: 'Parceiros (Clientes/Forn.)', icon: Users, roles: ['admin', 'financeiro', 'comercial'] },
+  { id: 'purchasing', label: 'Compras & Cotações', icon: ShoppingCart, roles: ['admin', 'compras'] },
+  { id: 'catalog', label: 'Catálogo & Estoque', icon: Boxes, roles: ['admin', 'comercial', 'compras'] },
+  { id: 'metrics', label: 'Métricas', icon: BarChart3, roles: ['admin', 'financeiro', 'comercial', 'compras'] },
+  { id: 'partners', label: 'Parceiros (Clientes/Forn.)', icon: Users, roles: ['admin', 'financeiro', 'comercial', 'compras'] },
   { id: 'settings', label: 'Configurações', icon: Settings, roles: ['admin', 'financeiro'] }
 ];
 
@@ -117,7 +117,9 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
       ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
       : user?.role === 'financeiro'
         ? 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30'
-        : 'bg-amber-500/15 text-amber-400 border-amber-500/30';
+        : user?.role === 'compras'
+          ? 'bg-indigo-500/15 text-indigo-400 border-indigo-500/30'
+          : 'bg-amber-500/15 text-amber-400 border-amber-500/30';
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row">
@@ -135,7 +137,12 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
                 Hermes
               </span>
               <span className="text-base text-muted-theme">
-                {user?.role === 'comercial' ? 'Comercial' : 'Gestão'} • {__APP_VERSION__}
+                {user?.role === 'comercial'
+                  ? 'Comercial'
+                  : user?.role === 'compras'
+                    ? 'Compras'
+                    : 'Gestão'}{' '}
+                • {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v0.8.0'}
               </span>
             </div>
           </div>

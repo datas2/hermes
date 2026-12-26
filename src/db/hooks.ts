@@ -27,6 +27,11 @@ export function useFinanceData() {
   );
   const messageTemplates = useLiveQuery(() => db.messageTemplates.toArray(), [], []);
   const contracts = useLiveQuery(() => db.contracts.orderBy('endDate').toArray(), [], []);
+  const purchaseOrders = useLiveQuery(
+    () => db.purchaseOrders.orderBy('createdAt').reverse().toArray(),
+    [],
+    []
+  );
 
   return {
     accounts,
@@ -45,6 +50,7 @@ export function useFinanceData() {
     deals,
     dealActivities,
     messageTemplates,
-    contracts
+    contracts,
+    purchaseOrders
   };
 }

@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'financeiro' | 'comercial';
+export type UserRole = 'admin' | 'financeiro' | 'comercial' | 'compras';
 
 export interface UserSession {
   email: string;
@@ -169,6 +169,7 @@ export interface FinanceSettings {
   id: string; // 'default'
   emergencyReserveMonths: number;
   monthlySalesTargetCents?: number;
+  purchaseApprovalLimitCents?: number;
   updatedAt: string;
 }
 
@@ -293,6 +294,58 @@ export interface CustomerContract {
   status: ContractStatus;
   churnReason?: string;
   cancelledAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PurchaseOrderStatus =
+  | 'quotation'
+  | 'pending_approval'
+  | 'approved'
+  | 'ordered'
+  | 'received'
+  | 'cancelled';
+
+export interface PurchaseQuote {
+  id: string;
+  supplierId?: string | null;
+  supplierName: string;
+  totalCents: number;
+  deliveryDays: number;
+  paymentTerms: string;
+  selected: boolean;
+}
+
+export interface PurchaseOrderItem {
+  id: string;
+  catalogItemId?: string | null;
+  name: string;
+  quantity: number;
+  unitCostCents: number;
+  categoryId?: string | null;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  code: string;
+  title: string;
+  supplierId?: string | null;
+  status: PurchaseOrderStatus;
+  items: PurchaseOrderItem[];
+  quotes: PurchaseQuote[];
+  freightCents: number;
+  discountCents: number;
+  totalCents: number;
+  paymentType: 'cash' | 'installments';
+  installmentsCount: number;
+  expectedDeliveryDate: string; // YYYY-MM-DD
+  actualDeliveryDate?: string; // YYYY-MM-DD
+  receivedAt?: string;
+  convertedToFinanceAt?: string;
+  costCenterId?: string | null;
+  notes?: string;
+  createdBy?: string;
+  approvedBy?: string;
   createdAt: string;
   updatedAt: string;
 }
