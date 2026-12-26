@@ -182,12 +182,17 @@ export interface SlaPolicy {
   updatedAt?: string;
 }
 
+export type PayrollTaxRegime = 'simples_anexo_1_3' | 'simples_anexo_4_presumido' | 'custom';
+
 export interface FinanceSettings {
   id: string; // 'default'
   emergencyReserveMonths: number;
   monthlySalesTargetCents?: number;
   purchaseApprovalLimitCents?: number;
   stockCoverageAlertDays?: number;
+  payrollTaxRegime?: PayrollTaxRegime;
+  payrollInssPatronalPct?: number;
+  payrollFgtsPct?: number;
   slaPolicy?: SlaPolicy;
   updatedAt: string;
 }
@@ -421,17 +426,75 @@ export interface WorkOrder {
   updatedAt: string;
 }
 
-export type EmploymentType = 'clt' | 'pj' | 'socio';
+export type EmploymentType = 'clt' | 'pj' | 'socio' | 'estagio';
 
 export interface Employee {
   id: string;
   name: string;
+  email?: string;
   roleTitle: string;
+  department?: string;
+  managerName?: string;
   employmentType: EmploymentType;
   monthlyCompensationCents: number;
+  benefitsCents?: number;
   costCenterId?: string | null;
   admissionDate: string; // YYYY-MM-DD
+  terminationDate?: string; // YYYY-MM-DD
+  terminationReason?: string;
+  documentMasked?: string; // e.g. ***.902.123-**
+  documentHash?: string; // SHA-256 hex
+  pixKey?: string;
   active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PayrollRunStatus = 'draft' | 'closed';
+
+export interface PayrollEntry {
+  employeeId: string;
+  employeeName: string;
+  employmentType: EmploymentType;
+  costCenterId?: string | null;
+  baseSalaryCents: number;
+  benefitsCents: number;
+  commissionsCents: number;
+  bonusOrOvertimeCents: number;
+  discountsCents: number;
+  netPayCents: number;
+  fgtsCents: number;
+  inssPatronalCents: number;
+  provision13thAndVacationCents: number;
+  totalCompanyCostCents: number;
+}
+
+export interface PayrollRun {
+  id: string;
+  month: string; // YYYY-MM
+  status: PayrollRunStatus;
+  entries: PayrollEntry[];
+  totalNetPayCents: number;
+  totalTaxesAndProvisionsCents: number;
+  totalCompanyCostCents: number;
+  generatedTransactionIds?: string[];
+  closedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type LeaveType = 'vacation' | 'medical' | 'day_off' | 'unpaid';
+export type LeaveStatus = 'scheduled' | 'approved' | 'taken' | 'cancelled';
+
+export interface LeaveRecord {
+  id: string;
+  employeeId: string;
+  type: LeaveType;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  daysCount: number;
+  status: LeaveStatus;
+  notes?: string;
   createdAt: string;
   updatedAt: string;
 }

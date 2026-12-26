@@ -46,6 +46,16 @@ export function useFinanceData() {
     [],
     []
   );
+  const payrollRuns = useLiveQuery(
+    () => db.payrollRuns.orderBy('month').reverse().toArray(),
+    [],
+    []
+  );
+  const leaveRecords = useLiveQuery(
+    () => db.leaveRecords.orderBy('startDate').reverse().toArray(),
+    [],
+    []
+  );
 
   return {
     accounts,
@@ -75,6 +85,8 @@ export function useFinanceData() {
     onboardings,
     fieldVisits,
     knowledgeArticles,
-    purchaseRequisitions
+    purchaseRequisitions,
+    payrollRuns,
+    leaveRecords
   };
 }

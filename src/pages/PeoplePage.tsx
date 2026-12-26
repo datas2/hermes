@@ -1,45 +1,105 @@
 import React, { useMemo, useState } from 'react';
-import { Banknote, Pencil, Plus, Trash2, UserCheck, Users } from 'lucide-react';
+import {
+  Banknote,
+  Calendar,
+  Eye,
+  EyeOff,
+  Pencil,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
+  UserMinus,
+  Users
+} from 'lucide-react';
 import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
+import { useAuth } from '../contexts/AuthContext';
+import {
+  computeEmployeePayrollEntry,
+  hashSensitiveValue,
+  maskDocument,
+  maskPixKey,
+  resolvePayrollRates
+} from '../lib/peoplePayroll';
 import { computeDreSummary } from '../lib/metrics';
-import { currentMonthISO, formatBRL, formatMonthBR, parseBRLInput, todayISO } from '../lib/format';
+import { currentMonthISO, formatBRL, formatDateBR, parseBRLInput, todayISO } from '../lib/format';
 import { Modal } from '../components/Modal';
-import type { EmploymentType } from '../types/finance';
+import { PayrollClosingPage } from './PayrollClosingPage';
+import { LeaveManagementPage } from './LeaveManagementPage';
+import type { Employee, EmploymentType } from '../types/finance';
+
+type PeopleSubTab = 'team' | 'payroll' | 'leaves';
+
+const TYPE_LABELS: Record<EmploymentType, string> = {
+  clt: 'CLT',
+  pj: 'PJ',
+  socio: 'Pró-labore / Sócio',
+  estagio: 'Estágio'
+};
 
 export function PeoplePage() {
-  const { employees, costCenters, transactions, categories, accounts } = useFinanceData();
+  const { user } = useAuth();
+  const { employees, costCenters, transactions, categories, financeSettings } = useFinanceData();
   const curMonth = currentMonthISO();
   const today = todayISO();
+  const isAdmin = user?.role === 'admin';
 
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [name, setName] = useState('');
-  const [roleTitle, setRoleTitle] = useState('');
-  const [employmentType, setEmploymentType] = useState<EmploymentType>('clt');
-  const [compInput, setCompInput] = useState('');
-  const [costCenterId, setCostCenterId] = useState('cc-geral');
-  const [admissionDate, setAdmissionDate] = useState(today);
+  const [activeTab, setActiveTab] = useState<PeopleSubTab>('team');
+  const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | 'all'>('active');
+  const [revealedPixIds, setRevealedPixIds] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  // Employee Modal
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingEmp, setEditingEmp] = useState<Employee | null>(null);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [roleTitle, setRoleTitle] = useState('');
+  const [department, setDepartment] = useState('');
+  const [managerName, setManagerName] = useState('');
+  const [employmentType, setEmploymentType] = useState<EmploymentType>('clt');
+  const [compInput, setCompInput] = useState('');
+  const [benefitsInput, setBenefitsInput] = useState('0,00');
+  const [costCenterId, setCostCenterId] = useState('cc-geral');
+  const [admissionDate, setAdmissionDate] = useState(today);
+  const [rawDocument, setRawDocument] = useState('');
+  const [pixKey, setPixKey] = useState('');
+
+  // Termination Modal
+  const [terminatingEmp, setTerminatingEmp] = useState<Employee | null>(null);
+  const [terminationDate, setTerminationDate] = useState(today);
+  const [terminationReason, setTerminationReason] = useState('');
+
+  const rates = useMemo(() => resolvePayrollRates(financeSettings), [financeSettings]);
   const activeEmployees = useMemo(() => employees.filter((e) => e.active), [employees]);
+  const costCenterMap = useMemo(() => new Map(costCenters.map((c) => [c.id, c])), [costCenters]);
+
+  const filteredEmployees = useMemo(() => {
+    if (statusFilter === 'active') return employees.filter((e) => e.active);
+    if (statusFilter === 'inactive') return employees.filter((e) => !e.active);
+    return employees;
+  }, [employees, statusFilter]);
 
   const totals = useMemo(() => {
-    let basePayrollCents = 0;
-    let monthlyProvisionCents = 0; // 13º (1/12) + Férias+1/3 (~11.11%) para CLT
-
+    let basePlusBenefitsCents = 0;
+    let totalCompanyCostCents = 0;
     for (const emp of activeEmployees) {
-      basePayrollCents += emp.monthlyCompensationCents;
-      if (emp.employmentType === 'clt') {
-        monthlyProvisionCents += Math.round(emp.monthlyCompensationCents * (1 / 12 + 4 / 36));
-      }
+      const entry = computeEmployeePayrollEntry({
+        employee: emp,
+        commissionsCents: 0,
+        inssPatronalPct: rates.inssPatronalPct,
+        fgtsPct: rates.fgtsPct
+      });
+      basePlusBenefitsCents += entry.netPayCents;
+      totalCompanyCostCents += entry.totalCompanyCostCents;
     }
     return {
-      basePayrollCents,
-      monthlyProvisionCents,
-      totalMonthlyCostCents: basePayrollCents + monthlyProvisionCents
+      basePlusBenefitsCents,
+      chargesAndProvisionsCents: totalCompanyCostCents - basePlusBenefitsCents,
+      totalCompanyCostCents
     };
-  }, [activeEmployees]);
+  }, [activeEmployees, rates.inssPatronalPct, rates.fgtsPct]);
 
   const dre = useMemo(
     () => computeDreSummary(transactions, categories, [curMonth], 'competence'),
@@ -50,13 +110,36 @@ export function PeoplePage() {
     activeEmployees.length > 0 ? Math.round(dre.receitaLiquidaCents / activeEmployees.length) : null;
 
   const openNew = () => {
-    setEditingId(null);
+    setEditingEmp(null);
     setName('');
+    setEmail('');
     setRoleTitle('');
+    setDepartment('');
+    setManagerName('');
     setEmploymentType('clt');
     setCompInput('');
-    setCostCenterId('cc-geral');
+    setBenefitsInput('0,00');
+    setCostCenterId(costCenters[0]?.id || 'cc-geral');
     setAdmissionDate(today);
+    setRawDocument('');
+    setPixKey('');
+    setModalOpen(true);
+  };
+
+  const openEdit = (emp: Employee) => {
+    setEditingEmp(emp);
+    setName(emp.name);
+    setEmail(emp.email || '');
+    setRoleTitle(emp.roleTitle);
+    setDepartment(emp.department || '');
+    setManagerName(emp.managerName || '');
+    setEmploymentType(emp.employmentType);
+    setCompInput((emp.monthlyCompensationCents / 100).toFixed(2).replace('.', ','));
+    setBenefitsInput(((emp.benefitsCents || 0) / 100).toFixed(2).replace('.', ','));
+    setCostCenterId(emp.costCenterId || 'cc-geral');
+    setAdmissionDate(emp.admissionDate);
+    setRawDocument('');
+    setPixKey(emp.pixKey || '');
     setModalOpen(true);
   };
 
@@ -64,265 +147,462 @@ export function PeoplePage() {
     e.preventDefault();
     const monthlyCompensationCents = parseBRLInput(compInput);
     if (!name.trim() || monthlyCompensationCents <= 0) return;
+
+    const benefitsCents = parseBRLInput(benefitsInput);
     const now = new Date().toISOString();
-    const payload = {
+
+    let documentMasked = editingEmp?.documentMasked;
+    let documentHash = editingEmp?.documentHash;
+    if (rawDocument.trim()) {
+      documentMasked = maskDocument(rawDocument.trim());
+      documentHash = await hashSensitiveValue(rawDocument.trim());
+    }
+
+    const payload: Omit<Employee, 'id' | 'createdAt'> = {
       name: name.trim(),
+      email: email.trim() || undefined,
       roleTitle: roleTitle.trim() || 'Colaborador',
+      department: department.trim() || undefined,
+      managerName: managerName.trim() || undefined,
       employmentType,
       monthlyCompensationCents,
+      benefitsCents,
       costCenterId: costCenterId || null,
       admissionDate,
-      active: true,
+      terminationDate: editingEmp?.terminationDate,
+      terminationReason: editingEmp?.terminationReason,
+      documentMasked,
+      documentHash,
+      pixKey: pixKey.trim() || undefined,
+      active: editingEmp ? editingEmp.active : true,
       updatedAt: now
     };
-    if (editingId) {
-      await db.employees.update(editingId, payload);
+
+    if (editingEmp) {
+      await db.employees.update(editingEmp.id, payload);
+      setFeedback(`Cadastro de ${payload.name} atualizado.`);
     } else {
       await db.employees.put({
         id: crypto.randomUUID(),
         ...payload,
         createdAt: now
       });
+      setFeedback(`Colaborador ${payload.name} cadastrado.`);
     }
     setModalOpen(false);
   };
 
-  const handleGenerateMonthlyPayroll = async () => {
-    if (activeEmployees.length === 0) return;
-    const now = new Date().toISOString();
-    const due = `${curMonth}-05`;
-    const accountId = accounts[0]?.id || 'acc-principal';
-    const payrollCatId =
-      categories.find((c) => c.id === 'cat-folha-prolabore')?.id ||
-      categories.find((c) => c.type === 'expense')?.id ||
-      '';
-
-    await db.transactions.bulkPut(
-      activeEmployees.map((emp) => ({
-        id: crypto.randomUUID(),
-        type: 'expense',
-        status: 'pending',
-        description: `Folha / Pagamento (${formatMonthBR(curMonth)}) — ${emp.name}`,
-        amountCents: emp.monthlyCompensationCents,
-        competenceDate: `${curMonth}-01`,
-        dueDate: due,
-        settledDate: null,
-        accountId,
-        categoryId: payrollCatId,
-        costCenterId: emp.costCenterId || 'cc-geral',
-        notes: `Gerado pelo módulo Pessoas (${emp.employmentType.toUpperCase()})`,
-        createdAt: now,
-        updatedAt: now
-      }))
-    );
-
-    setFeedback(
-      `${activeEmployees.length} lançamento(s) de folha/pró-labore gerados no Financeiro para ${formatMonthBR(curMonth)}.`
-    );
+  const handleConfirmTerminate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!terminatingEmp) return;
+    await db.employees.update(terminatingEmp.id, {
+      active: false,
+      terminationDate,
+      terminationReason: terminationReason.trim() || 'Desligamento',
+      updatedAt: new Date().toISOString()
+    });
+    setFeedback(`${terminatingEmp.name} marcado como desligado em ${formatDateBR(terminationDate)}.`);
+    setTerminatingEmp(null);
   };
-
-  const typeLabel = (t: EmploymentType) =>
-    t === 'clt' ? 'CLT' : t === 'pj' ? 'PJ / Prestador' : 'Sócio (Pró-labore)';
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="surface-card rounded-2xl p-5">
-          <div className="flex items-center justify-between text-secondary-theme">
-            <span>Equipe Ativa</span>
-            <Users className="w-4 h-4 text-cyan-400" />
-          </div>
-          <p className="text-2xl font-bold text-primary-theme mt-2">{activeEmployees.length}</p>
-        </div>
-        <div className="surface-card rounded-2xl p-5">
-          <div className="flex items-center justify-between text-secondary-theme">
-            <span>Folha Base Mensal</span>
-            <Banknote className="w-4 h-4 text-rose-400" />
-          </div>
-          <p className="text-2xl font-bold text-rose-400 mt-2">
-            {formatBRL(totals.basePayrollCents)}
-          </p>
-        </div>
-        <div className="surface-card rounded-2xl p-5">
-          <div className="flex items-center justify-between text-secondary-theme">
-            <span>Provisão 13º + Férias</span>
-            <UserCheck className="w-4 h-4 text-amber-400" />
-          </div>
-          <p className="text-2xl font-bold text-amber-400 mt-2">
-            {formatBRL(totals.monthlyProvisionCents)}/mês
-          </p>
-        </div>
-        <div className="surface-card rounded-2xl p-5">
-          <div className="flex items-center justify-between text-secondary-theme">
-            <span>Receita / Colaborador</span>
-            <Users className="w-4 h-4 text-emerald-400" />
-          </div>
-          <p className="text-2xl font-bold text-emerald-400 mt-2">
-            {revenuePerEmployeeCents !== null ? formatBRL(revenuePerEmployeeCents) : '—'}
-          </p>
-        </div>
+      {/* Sub-abas do Módulo */}
+      <div className="surface-card rounded-2xl p-2 flex flex-wrap gap-2 no-print">
+        <button
+          type="button"
+          onClick={() => setActiveTab('team')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-base font-semibold transition ${
+            activeTab === 'team'
+              ? 'bg-emerald-500 text-slate-950'
+              : 'text-secondary-theme hover:text-primary-theme'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          Equipe &amp; Contratos
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('payroll')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-base font-semibold transition ${
+            activeTab === 'payroll'
+              ? 'bg-emerald-500 text-slate-950'
+              : 'text-secondary-theme hover:text-primary-theme'
+          }`}
+        >
+          <Banknote className="w-4 h-4" />
+          Fechamento de Folha &amp; Comissões
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('leaves')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-base font-semibold transition ${
+            activeTab === 'leaves'
+              ? 'bg-emerald-500 text-slate-950'
+              : 'text-secondary-theme hover:text-primary-theme'
+          }`}
+        >
+          <Calendar className="w-4 h-4" />
+          Férias &amp; Ausências
+        </button>
       </div>
 
-      {feedback && (
-        <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex items-center justify-between text-base text-emerald-300">
-          <span>{feedback}</span>
-          <button type="button" onClick={() => setFeedback(null)} className="underline">
-            Fechar
-          </button>
-        </div>
+      {activeTab === 'payroll' && <PayrollClosingPage />}
+      {activeTab === 'leaves' && <LeaveManagementPage />}
+
+      {activeTab === 'team' && (
+        <>
+          {/* KPIs */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="surface-card rounded-2xl p-5">
+              <div className="flex items-center justify-between text-secondary-theme text-base">
+                <span>Colaboradores Ativos</span>
+                <Users className="w-4 h-4 text-cyan-400" />
+              </div>
+              <p className="text-2xl font-bold text-primary-theme mt-2">
+                {activeEmployees.length}
+              </p>
+              <p className="text-base text-muted-theme mt-1">
+                {employees.length - activeEmployees.length} desligado(s)
+              </p>
+            </div>
+
+            <div className="surface-card rounded-2xl p-5">
+              <div className="flex items-center justify-between text-secondary-theme text-base">
+                <span>Folha Base + Benefícios</span>
+                <Banknote className="w-4 h-4 text-amber-400" />
+              </div>
+              <p className="text-2xl font-bold text-primary-theme mt-2">
+                {formatBRL(totals.basePlusBenefitsCents)}
+              </p>
+              <p className="text-base text-muted-theme mt-1">Remuneração fixa mensal</p>
+            </div>
+
+            <div className="surface-card rounded-2xl p-5">
+              <div className="flex items-center justify-between text-secondary-theme text-base">
+                <span>Encargos + Provisões CLT</span>
+                <ShieldCheck className="w-4 h-4 text-rose-400" />
+              </div>
+              <p className="text-2xl font-bold text-amber-400 mt-2">
+                {formatBRL(totals.chargesAndProvisionsCents)}
+              </p>
+              <p className="text-base text-muted-theme mt-1">
+                Custo total: {formatBRL(totals.totalCompanyCostCents)}
+              </p>
+            </div>
+
+            <div className="surface-card rounded-2xl p-5">
+              <div className="flex items-center justify-between text-secondary-theme text-base">
+                <span>Receita / Colaborador</span>
+                <UserCheck className="w-4 h-4 text-emerald-400" />
+              </div>
+              <p className="text-2xl font-bold text-emerald-400 mt-2">
+                {revenuePerEmployeeCents !== null ? formatBRL(revenuePerEmployeeCents) : '—'}
+              </p>
+              <p className="text-base text-muted-theme mt-1">Competência mês atual</p>
+            </div>
+          </div>
+
+          {feedback && (
+            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex items-center justify-between text-base text-emerald-300">
+              <span>{feedback}</span>
+              <button type="button" onClick={() => setFeedback(null)} className="underline">
+                Fechar
+              </button>
+            </div>
+          )}
+
+          {/* Toolbar */}
+          <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-2">
+              {(['active', 'inactive', 'all'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-3.5 py-2 rounded-xl text-base font-semibold ${
+                    statusFilter === st
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'surface-elevated text-secondary-theme'
+                  }`}
+                >
+                  {st === 'active' ? 'Ativos' : st === 'inactive' ? 'Desligados' : 'Todos'}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={openNew}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5"
+            >
+              <Plus className="w-4 h-4" />
+              Novo Colaborador
+            </button>
+          </div>
+
+          {/* Lista */}
+          <div className="surface-card rounded-2xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-base">
+                <thead>
+                  <tr className="border-b border-theme uppercase text-muted-theme">
+                    <th className="py-3 px-4">Colaborador / Cargo</th>
+                    <th className="py-3 px-4">Vínculo / Centro</th>
+                    <th className="py-3 px-4">CPF/CNPJ &amp; PIX</th>
+                    <th className="py-3 px-4 text-right">Salário + Benef.</th>
+                    <th className="py-3 px-4 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/40">
+                  {filteredEmployees.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-10 text-center text-secondary-theme">
+                        Nenhum colaborador encontrado nesta visualização.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredEmployees.map((emp) => {
+                      const pixRevealed = Boolean(revealedPixIds[emp.id]);
+                      return (
+                        <tr key={emp.id} className="hover:bg-slate-800/20">
+                          <td className="py-3 px-4">
+                            <p className="font-semibold text-primary-theme">
+                              {emp.name}
+                              {!emp.active && (
+                                <span className="ml-2 px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-400">
+                                  Desligado
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-muted-theme">
+                              {emp.roleTitle}
+                              {emp.department ? ` • ${emp.department}` : ''} • Adm.:{' '}
+                              {formatDateBR(emp.admissionDate)}
+                            </p>
+                          </td>
+                          <td className="py-3 px-4 text-secondary-theme">
+                            <div>{TYPE_LABELS[emp.employmentType]}</div>
+                            <div>
+                              {emp.costCenterId
+                                ? costCenterMap.get(emp.costCenterId)?.name || '—'
+                                : '—'}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-secondary-theme">
+                            <div>Doc.: {emp.documentMasked || 'Não informado'}</div>
+                            <div className="flex items-center gap-1.5">
+                              <span>
+                                PIX:{' '}
+                                {emp.pixKey
+                                  ? pixRevealed && isAdmin
+                                    ? emp.pixKey
+                                    : maskPixKey(emp.pixKey)
+                                  : '—'}
+                              </span>
+                              {emp.pixKey && isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRevealedPixIds((prev) => ({
+                                      ...prev,
+                                      [emp.id]: !prev[emp.id]
+                                    }))
+                                  }
+                                  title={pixRevealed ? 'Ocultar PIX' : 'Revelar PIX (Admin)'}
+                                  className="text-cyan-400 hover:text-cyan-300"
+                                >
+                                  {pixRevealed ? (
+                                    <EyeOff className="w-4 h-4" />
+                                  ) : (
+                                    <Eye className="w-4 h-4" />
+                                  )}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <div className="font-semibold text-primary-theme">
+                              {formatBRL(emp.monthlyCompensationCents + (emp.benefitsCents || 0))}
+                            </div>
+                            {(emp.benefitsCents || 0) > 0 && (
+                              <div className="text-muted-theme">
+                                Base {formatBRL(emp.monthlyCompensationCents)} + Benef.{' '}
+                                {formatBRL(emp.benefitsCents || 0)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openEdit(emp)}
+                                title="Editar"
+                                className="p-1.5 rounded-lg text-secondary-theme hover:text-primary-theme"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              {emp.active ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTerminatingEmp(emp);
+                                    setTerminationDate(today);
+                                    setTerminationReason('');
+                                  }}
+                                  title="Registrar Desligamento"
+                                  className="p-1.5 rounded-lg text-amber-400 hover:bg-amber-500/10"
+                                >
+                                  <UserMinus className="w-4 h-4" />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void db.employees.update(emp.id, {
+                                      active: true,
+                                      terminationDate: undefined,
+                                      terminationReason: undefined,
+                                      updatedAt: new Date().toISOString()
+                                    })
+                                  }
+                                  title="Reativar"
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-400 font-semibold"
+                                >
+                                  Reativar
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void db.employees.delete(emp.id)}
+                                title="Excluir"
+                                className="p-1.5 rounded-lg text-secondary-theme hover:text-rose-400"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
       )}
 
-      <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-base font-semibold text-primary-theme">
-          Colaboradores, Sócios &amp; Folha
-        </h3>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={activeEmployees.length === 0}
-            onClick={() => void handleGenerateMonthlyPayroll()}
-            className="inline-flex items-center gap-1.5 rounded-xl surface-elevated text-cyan-400 font-semibold text-base px-4 py-2.5 disabled:opacity-50"
-          >
-            <Banknote className="w-4 h-4" />
-            Gerar Folha ({formatMonthBR(curMonth)}) no Financeiro
-          </button>
-          <button
-            type="button"
-            onClick={openNew}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-base px-4 py-2.5"
-          >
-            <Plus className="w-4 h-4" />
-            Novo Colaborador
-          </button>
-        </div>
-      </div>
-
-      <div className="surface-card rounded-2xl overflow-hidden">
-        <table className="w-full text-left border-collapse text-base">
-          <thead>
-            <tr className="border-b border-theme uppercase text-muted-theme">
-              <th className="py-3 px-4">Nome / Cargo</th>
-              <th className="py-3 px-4">Vínculo</th>
-              <th className="py-3 px-4">Centro de Custo</th>
-              <th className="py-3 px-4 text-right">Remuneração Mensal</th>
-              <th className="py-3 px-4 text-right">Ações</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/40">
-            {employees.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="py-10 text-center text-secondary-theme">
-                  Nenhum colaborador cadastrado.
-                </td>
-              </tr>
-            ) : (
-              employees.map((emp) => (
-                <tr key={emp.id} className="hover:bg-slate-800/20">
-                  <td className="py-3 px-4">
-                    <p className="font-semibold text-primary-theme">{emp.name}</p>
-                    <p className="text-muted-theme">{emp.roleTitle}</p>
-                  </td>
-                  <td className="py-3 px-4">
-                    <span className="px-2.5 py-0.5 rounded-full surface-elevated text-secondary-theme">
-                      {typeLabel(emp.employmentType)}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 text-secondary-theme">
-                    {costCenters.find((c) => c.id === emp.costCenterId)?.name || '—'}
-                  </td>
-                  <td className="py-3 px-4 text-right font-semibold text-primary-theme">
-                    {formatBRL(emp.monthlyCompensationCents)}
-                  </td>
-                  <td className="py-3 px-4 text-right whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingId(emp.id);
-                        setName(emp.name);
-                        setRoleTitle(emp.roleTitle);
-                        setEmploymentType(emp.employmentType);
-                        setCompInput((emp.monthlyCompensationCents / 100).toFixed(2).replace('.', ','));
-                        setCostCenterId(emp.costCenterId || 'cc-geral');
-                        setAdmissionDate(emp.admissionDate);
-                        setModalOpen(true);
-                      }}
-                      className="p-1.5 text-cyan-400 mr-1"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void db.employees.delete(emp.id)}
-                      className="p-1.5 text-rose-400"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
+      {/* Modal Cadastro/Edição de Colaborador */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editingId ? 'Editar Colaborador' : 'Novo Colaborador / Sócio'}
+        title={editingEmp ? 'Editar Colaborador' : 'Novo Colaborador'}
+        maxWidthClass="max-w-2xl"
       >
-        <form onSubmit={(e) => void handleSave(e)} className="space-y-4 text-base">
+        <form onSubmit={handleSave} className="space-y-4 text-base">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-secondary-theme mb-1">Nome</label>
+              <label className="block text-secondary-theme mb-1">Nome completo *</label>
               <input
-                required
                 type="text"
+                required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
               />
             </div>
             <div>
-              <label className="block text-secondary-theme mb-1">Cargo / Função</label>
+              <label className="block text-secondary-theme mb-1">E-mail (p/ comissões)</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="nome@empresa.com"
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-secondary-theme mb-1">Cargo *</label>
               <input
                 type="text"
+                required
                 value={roleTitle}
                 onChange={(e) => setRoleTitle(e.target.value)}
-                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
               />
             </div>
             <div>
-              <label className="block text-secondary-theme mb-1">Tipo de Vínculo</label>
+              <label className="block text-secondary-theme mb-1">Departamento</label>
+              <input
+                type="text"
+                value={department}
+                onChange={(e) => setDepartment(e.target.value)}
+                placeholder="Comercial, Operações..."
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Gestor direto</label>
+              <input
+                type="text"
+                value={managerName}
+                onChange={(e) => setManagerName(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-secondary-theme mb-1">Vínculo</label>
               <select
                 value={employmentType}
                 onChange={(e) => setEmploymentType(e.target.value as EmploymentType)}
-                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
               >
-                <option value="clt">CLT (calcula provisão 13º + férias)</option>
-                <option value="pj">PJ / Prestador</option>
-                <option value="socio">Sócio (Pró-labore)</option>
+                <option value="clt">CLT</option>
+                <option value="pj">PJ</option>
+                <option value="socio">Pró-labore / Sócio</option>
+                <option value="estagio">Estágio</option>
               </select>
             </div>
             <div>
-              <label className="block text-secondary-theme mb-1">Remuneração Mensal (R$)</label>
+              <label className="block text-secondary-theme mb-1">Salário / Pró-labore (R$) *</label>
               <input
-                required
                 type="text"
+                required
                 value={compInput}
                 onChange={(e) => setCompInput(e.target.value)}
-                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                placeholder="3500,00"
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
               />
             </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Benefícios VR/VT/Plano (R$)</label>
+              <input
+                type="text"
+                value={benefitsInput}
+                onChange={(e) => setBenefitsInput(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-secondary-theme mb-1">Centro de Custo</label>
               <select
                 value={costCenterId}
                 onChange={(e) => setCostCenterId(e.target.value)}
-                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
               >
                 {costCenters.map((cc) => (
                   <option key={cc.id} value={cc.id}>
-                    {cc.code} — {cc.name}
+                    {cc.name}
                   </option>
                 ))}
               </select>
@@ -331,13 +611,40 @@ export function PeoplePage() {
               <label className="block text-secondary-theme mb-1">Data de Admissão</label>
               <input
                 type="date"
+                required
                 value={admissionDate}
                 onChange={(e) => setAdmissionDate(e.target.value)}
-                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
               />
             </div>
           </div>
-          <div className="flex justify-end gap-2">
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-secondary-theme mb-1">
+                CPF / CNPJ (salvo apenas com hash SHA-256 + máscara)
+              </label>
+              <input
+                type="text"
+                value={rawDocument}
+                onChange={(e) => setRawDocument(e.target.value)}
+                placeholder={editingEmp?.documentMasked || '000.000.000-00'}
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Chave PIX (mascarada na tela)</label>
+              <input
+                type="text"
+                value={pixKey}
+                onChange={(e) => setPixKey(e.target.value)}
+                placeholder="CPF, e-mail, telefone ou aleatória"
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
               onClick={() => setModalOpen(false)}
@@ -347,9 +654,55 @@ export function PeoplePage() {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold"
+              className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold"
             >
-              Salvar
+              Salvar Colaborador
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Desligamento */}
+      <Modal
+        open={Boolean(terminatingEmp)}
+        onClose={() => setTerminatingEmp(null)}
+        title={`Registrar Desligamento — ${terminatingEmp?.name || ''}`}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleConfirmTerminate} className="space-y-4 text-base">
+          <div>
+            <label className="block text-secondary-theme mb-1">Data do Desligamento</label>
+            <input
+              type="date"
+              required
+              value={terminationDate}
+              onChange={(e) => setTerminationDate(e.target.value)}
+              className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+            />
+          </div>
+          <div>
+            <label className="block text-secondary-theme mb-1">Motivo (p/ indicador de Turnover)</label>
+            <input
+              type="text"
+              value={terminationReason}
+              onChange={(e) => setTerminationReason(e.target.value)}
+              placeholder="Pedido de demissão, redução de quadro, término de contrato..."
+              className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setTerminatingEmp(null)}
+              className="px-4 py-2 rounded-xl surface-elevated text-secondary-theme"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-rose-500 text-white font-semibold"
+            >
+              Confirmar Desligamento
             </button>
           </div>
         </form>

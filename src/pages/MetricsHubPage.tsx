@@ -1,20 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, HeartHandshake, LineChart, ShoppingCart } from 'lucide-react';
+import { BarChart3, HeartHandshake, LineChart, ShoppingCart, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { MetricsPage } from './MetricsPage';
 import { CommercialMetricsPage } from './CommercialMetricsPage';
 import { PurchasingMetricsPage } from './PurchasingMetricsPage';
 import { OperationsMetricsPage } from './OperationsMetricsPage';
+import { PeopleMetricsPage } from './PeopleMetricsPage';
 
-type MetricsArea = 'financeiro' | 'comercial' | 'operacoes' | 'compras';
+type MetricsArea = 'financeiro' | 'comercial' | 'operacoes' | 'compras' | 'pessoas';
 
 export function MetricsHubPage() {
   const { user } = useAuth();
   const role = user?.role || 'admin';
 
   const allowedAreas = useMemo<MetricsArea[]>(() => {
-    if (role === 'admin') return ['financeiro', 'comercial', 'operacoes', 'compras'];
-    if (role === 'financeiro') return ['financeiro'];
+    if (role === 'admin') return ['financeiro', 'comercial', 'operacoes', 'compras', 'pessoas'];
+    if (role === 'financeiro') return ['financeiro', 'pessoas'];
     if (role === 'comercial') return ['comercial', 'operacoes'];
     if (role === 'operacoes') return ['operacoes'];
     return ['compras'];
@@ -32,7 +33,8 @@ export function MetricsHubPage() {
     financeiro: { label: 'Financeiro (Status Invest)', icon: BarChart3 },
     comercial: { label: 'Comercial & Unit Economics', icon: LineChart },
     operacoes: { label: 'Operações & CS', icon: HeartHandshake },
-    compras: { label: 'Compras & Suprimentos', icon: ShoppingCart }
+    compras: { label: 'Compras & Suprimentos', icon: ShoppingCart },
+    pessoas: { label: 'Pessoas & Folha', icon: Users }
   };
 
   return (
@@ -65,6 +67,7 @@ export function MetricsHubPage() {
       {area === 'comercial' && <CommercialMetricsPage />}
       {area === 'operacoes' && <OperationsMetricsPage />}
       {area === 'compras' && <PurchasingMetricsPage />}
+      {area === 'pessoas' && <PeopleMetricsPage />}
     </div>
   );
 }
