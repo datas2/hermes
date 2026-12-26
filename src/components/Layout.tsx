@@ -54,7 +54,7 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
   roles: Array<'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh'>;
 }> = [
-  { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard, roles: ['admin', 'financeiro'] },
+  { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard, roles: ['admin', 'financeiro', 'rh'] },
   { id: 'finance', label: 'Financeiro', icon: Wallet, roles: ['admin', 'financeiro'] },
   { id: 'commercial', label: 'Comercial', icon: Briefcase, roles: ['admin', 'comercial'] },
   { id: 'operations', label: 'Operações & CS', icon: ClipboardList, roles: ['admin', 'comercial', 'operacoes'] },
@@ -62,7 +62,7 @@ const NAV_ITEMS: Array<{
   { id: 'people', label: 'Pessoas & Folha', icon: Users, roles: ['admin', 'financeiro', 'rh'] },
   { id: 'fiscal', label: 'Fiscal & Documentos', icon: CalendarCheck, roles: ['admin', 'financeiro'] },
   { id: 'metrics', label: 'Métricas', icon: BarChart3, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh'] },
-  { id: 'registry', label: 'Cadastros', icon: FolderKanban, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh'] },
+  { id: 'registry', label: 'Cadastros', icon: FolderKanban, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes'] },
   { id: 'settings', label: 'Configurações', icon: Settings, roles: ['admin', 'financeiro'] }
 ];
 
