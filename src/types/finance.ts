@@ -349,3 +349,69 @@ export interface PurchaseOrder {
   createdAt: string;
   updatedAt: string;
 }
+
+export type WorkOrderStage = 'todo' | 'in_progress' | 'review' | 'done';
+
+export interface WorkOrderTask {
+  id: string;
+  label: string;
+  done: boolean;
+}
+
+export interface WorkOrder {
+  id: string;
+  code: string;
+  title: string;
+  dealId?: string | null;
+  partnerId?: string | null;
+  stage: WorkOrderStage;
+  assignee?: string;
+  dueDate: string; // YYYY-MM-DD
+  budgetedCostCents: number;
+  actualCostCents: number;
+  tasks: WorkOrderTask[];
+  notes?: string;
+  completedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type EmploymentType = 'clt' | 'pj' | 'socio';
+
+export interface Employee {
+  id: string;
+  name: string;
+  roleTitle: string;
+  employmentType: EmploymentType;
+  monthlyCompensationCents: number;
+  costCenterId?: string | null;
+  admissionDate: string; // YYYY-MM-DD
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TaxObligationStatus = 'pending' | 'paid';
+
+export interface TaxObligation {
+  id: string;
+  name: string; // DAS, ISS, FGTS, INSS, IRPJ
+  competenceMonth: string; // YYYY-MM
+  dueDate: string; // YYYY-MM-DD
+  amountCents: number;
+  status: TaxObligationStatus;
+  transactionId?: string | null;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ComplianceDocument {
+  id: string;
+  title: string; // Certificado Digital A1, Alvará, Contrato Social
+  category: 'certificado' | 'alvara' | 'contrato' | 'certidao' | 'outro';
+  expiresAt?: string; // YYYY-MM-DD
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}

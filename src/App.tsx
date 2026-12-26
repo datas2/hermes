@@ -8,6 +8,9 @@ import { DashboardPage } from './pages/DashboardPage';
 import { FinanceHubPage, type FinanceSubTab } from './pages/FinanceHubPage';
 import { CommercialHubPage, type CommercialSubTab } from './pages/CommercialHubPage';
 import { PurchasingHubPage } from './pages/PurchasingHubPage';
+import { OperationsPage } from './pages/OperationsPage';
+import { PeoplePage } from './pages/PeoplePage';
+import { FiscalPage } from './pages/FiscalPage';
 import { RegistryHubPage, type RegistrySubTab } from './pages/RegistryHubPage';
 import { MetricsHubPage } from './pages/MetricsHubPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -65,7 +68,7 @@ function HermesShell() {
 
   useEffect(() => {
     if (user?.role === 'comercial') {
-      if (!['commercial', 'metrics', 'registry'].includes(activeTab)) {
+      if (!['commercial', 'operations', 'metrics', 'registry'].includes(activeTab)) {
         setActiveTab('commercial');
       }
     } else if (user?.role === 'compras') {
@@ -73,7 +76,7 @@ function HermesShell() {
         setActiveTab('purchasing');
       }
     } else if (user?.role === 'financeiro') {
-      if (['commercial', 'purchasing'].includes(activeTab)) {
+      if (['commercial', 'operations', 'purchasing'].includes(activeTab)) {
         setActiveTab('dashboard');
       }
     }
@@ -129,7 +132,10 @@ function HermesShell() {
       {activeTab === 'commercial' && (
         <CommercialHubPage activeSubTab={commercialSubTab} onChangeSubTab={setCommercialSubTab} />
       )}
+      {activeTab === 'operations' && <OperationsPage />}
       {activeTab === 'purchasing' && <PurchasingHubPage />}
+      {activeTab === 'people' && <PeoplePage />}
+      {activeTab === 'fiscal' && <FiscalPage />}
       {activeTab === 'metrics' && <MetricsHubPage />}
       {activeTab === 'registry' && (
         <RegistryHubPage activeSubTab={registrySubTab} onChangeSubTab={setRegistrySubTab} />

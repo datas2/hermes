@@ -4,9 +4,12 @@ import {
   Wallet,
   Briefcase,
   BarChart3,
+  CalendarCheck,
+  ClipboardList,
   Settings,
   ShoppingCart,
   FolderKanban,
+  Users,
   Sun,
   Moon,
   LogOut,
@@ -24,7 +27,10 @@ export type NavTab =
   | 'dashboard'
   | 'finance'
   | 'commercial'
+  | 'operations'
   | 'purchasing'
+  | 'people'
+  | 'fiscal'
   | 'metrics'
   | 'registry'
   | 'settings';
@@ -49,7 +55,10 @@ const NAV_ITEMS: Array<{
   { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard, roles: ['admin', 'financeiro'] },
   { id: 'finance', label: 'Financeiro', icon: Wallet, roles: ['admin', 'financeiro'] },
   { id: 'commercial', label: 'Comercial', icon: Briefcase, roles: ['admin', 'comercial'] },
+  { id: 'operations', label: 'Operações & OS', icon: ClipboardList, roles: ['admin', 'comercial'] },
   { id: 'purchasing', label: 'Compras', icon: ShoppingCart, roles: ['admin', 'compras'] },
+  { id: 'people', label: 'Pessoas & Folha', icon: Users, roles: ['admin', 'financeiro'] },
+  { id: 'fiscal', label: 'Fiscal & Documentos', icon: CalendarCheck, roles: ['admin', 'financeiro'] },
   { id: 'metrics', label: 'Métricas', icon: BarChart3, roles: ['admin', 'financeiro', 'comercial', 'compras'] },
   { id: 'registry', label: 'Cadastros', icon: FolderKanban, roles: ['admin', 'financeiro', 'comercial', 'compras'] },
   { id: 'settings', label: 'Configurações', icon: Settings, roles: ['admin', 'financeiro'] }

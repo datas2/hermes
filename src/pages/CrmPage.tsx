@@ -39,7 +39,7 @@ import {
 } from '../lib/commercialPlus';
 import { downloadCsvBR, formatCentsForCsv } from '../lib/csvExport';
 import { loadDemoData } from '../lib/demoSeed';
-import { addMonthsISO, formatBRL, formatDateBR, formatPercent, parseBRLInput, todayISO } from '../lib/format';
+import { addDaysISO, addMonthsISO, formatBRL, formatDateBR, formatPercent, parseBRLInput, todayISO } from '../lib/format';
 import { Modal } from '../components/Modal';
 import type {
   CatalogItemType,
@@ -341,7 +341,7 @@ export function CrmPage() {
 
     await db.transaction(
       'rw',
-      [db.deals, db.transactions, db.catalogItems, db.contracts],
+      [db.deals, db.transactions, db.catalogItems, db.contracts, db.workOrders],
       async () => {
         if (generatedTxs.length > 0 && !deal.convertedToFinanceAt) {
           await db.transactions.bulkPut(generatedTxs);
@@ -360,6 +360,28 @@ export function CrmPage() {
             endDate: addMonthsISO(today, Math.max(1, deal.recurringMonths || 12)),
             adjustmentIndex: 'IPCA',
             status: 'active',
+            createdAt: now,
+            updatedAt: now
+          });
+        }
+        const hasDeliveryItems = deal.items.some((i) => i.type === 'service' || i.type === 'contract');
+        if (hasDeliveryItems && !deal.convertedToFinanceAt) {
+          await db.workOrders.put({
+            id: crypto.randomUUID(),
+            code: `OS-${String(Date.now()).slice(-4)}`,
+            title: `Entrega: ${deal.title}`,
+            dealId: deal.id,
+            partnerId: finalPartnerId,
+            stage: 'todo',
+            assignee: deal.ownerName,
+            dueDate: addDaysISO(today, 15),
+            budgetedCostCents: 0,
+            actualCostCents: 0,
+            tasks: deal.items.map((it) => ({
+              id: crypto.randomUUID(),
+              label: `${it.quantity}x ${it.name}`,
+              done: false
+            })),
             createdAt: now,
             updatedAt: now
           });

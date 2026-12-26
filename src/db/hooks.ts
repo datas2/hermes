@@ -32,6 +32,10 @@ export function useFinanceData() {
     [],
     []
   );
+  const workOrders = useLiveQuery(() => db.workOrders.orderBy('dueDate').toArray(), [], []);
+  const employees = useLiveQuery(() => db.employees.orderBy('name').toArray(), [], []);
+  const taxObligations = useLiveQuery(() => db.taxObligations.orderBy('dueDate').toArray(), [], []);
+  const complianceDocs = useLiveQuery(() => db.complianceDocs.orderBy('updatedAt').reverse().toArray(), [], []);
 
   return {
     accounts,
@@ -51,6 +55,10 @@ export function useFinanceData() {
     dealActivities,
     messageTemplates,
     contracts,
-    purchaseOrders
+    purchaseOrders,
+    workOrders,
+    employees,
+    taxObligations,
+    complianceDocs
   };
 }
