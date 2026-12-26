@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Landmark, Percent, Sliders, TrendingUp } from 'lucide-react';
+import { AlertTriangle, Calculator, Landmark, Percent, Sliders, TrendingUp } from 'lucide-react';
 import {
   LineChart,
   Line,
@@ -14,6 +14,7 @@ import { useFinanceData } from '../db/hooks';
 import { computeTotalCashBalanceCents } from '../lib/cashflow';
 import { computeDreSummary, computeFundamentalIndicators } from '../lib/metrics';
 import { runScenarioSimulation, type AmortizationSystem } from '../lib/simulator';
+import { simulateTaxTransition } from '../lib/fiscalEngine';
 import {
   addMonthsISO,
   currentMonthISO,
@@ -31,6 +32,34 @@ export function SimulatorPage() {
   const [revenueDeltaInput, setRevenueDeltaInput] = useState('0,00');
   const [priceAdjustPct, setPriceAdjustPct] = useState(0);
   const [newFixedCostInput, setNewFixedCostInput] = useState('0,00');
+
+  // Reforma Tributária 2027+ (CBS / IBS / Split Payment)
+  const [taxSimRevenueInput, setTaxSimRevenueInput] = useState('50000,00');
+  const [taxSimPurchasesInput, setTaxSimPurchasesInput] = useState('20000,00');
+  const [taxSimDasPct, setTaxSimDasPct] = useState(11.2);
+  const [taxSimCbsPct, setTaxSimCbsPct] = useState(8.8);
+  const [taxSimIbsPct, setTaxSimIbsPct] = useState(0.1);
+  const [taxSimSplitPct, setTaxSimSplitPct] = useState(100);
+
+  const taxTransitionSim = useMemo(
+    () =>
+      simulateTaxTransition({
+        monthlyRevenueCents: parseBRLInput(taxSimRevenueInput),
+        monthlyCreditablePurchasesCents: parseBRLInput(taxSimPurchasesInput),
+        simplesEffectiveRatePct: taxSimDasPct,
+        cbsRatePct: taxSimCbsPct,
+        ibsRatePct: taxSimIbsPct,
+        splitPaymentPct: taxSimSplitPct
+      }),
+    [
+      taxSimRevenueInput,
+      taxSimPurchasesInput,
+      taxSimDasPct,
+      taxSimCbsPct,
+      taxSimIbsPct,
+      taxSimSplitPct
+    ]
+  );
 
   // Macro
   const [annualInflationPct, setAnnualInflationPct] = useState(4.5);
@@ -465,6 +494,113 @@ export function SimulatorPage() {
               <Line type="monotone" dataKey="Caixa Simulado" stroke="#10b981" strokeWidth={3} />
             </LineChart>
           </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* Simulador Reforma Tributária 2027+ (CBS / IBS / Split Payment) */}
+      <div className="surface-card rounded-2xl p-5 space-y-4 border-cyan-500/30">
+        <div className="flex items-center gap-2 text-lg font-semibold text-primary-theme">
+          <Calculator className="w-5 h-5 text-cyan-400" />
+          Simulador Reforma Tributária 2027+ (Simples DAS vs. IVA por fora &amp; Split Payment)
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-base">
+          <div>
+            <label className="block text-secondary-theme mb-1">Faturamento/mês (R$)</label>
+            <input
+              type="text"
+              value={taxSimRevenueInput}
+              onChange={(e) => setTaxSimRevenueInput(e.target.value)}
+              className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+          </div>
+          <div>
+            <label className="block text-secondary-theme mb-1">Compras c/ Crédito (R$)</label>
+            <input
+              type="text"
+              value={taxSimPurchasesInput}
+              onChange={(e) => setTaxSimPurchasesInput(e.target.value)}
+              className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+          </div>
+          <div>
+            <label className="block text-secondary-theme mb-1">Alíquota DAS (%)</label>
+            <input
+              type="number"
+              step="0.1"
+              value={taxSimDasPct}
+              onChange={(e) => setTaxSimDasPct(Number(e.target.value) || 0)}
+              className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+          </div>
+          <div>
+            <label className="block text-secondary-theme mb-1">CBS (%)</label>
+            <input
+              type="number"
+              step="0.1"
+              value={taxSimCbsPct}
+              onChange={(e) => setTaxSimCbsPct(Number(e.target.value) || 0)}
+              className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+          </div>
+          <div>
+            <label className="block text-secondary-theme mb-1">IBS (%)</label>
+            <input
+              type="number"
+              step="0.1"
+              value={taxSimIbsPct}
+              onChange={(e) => setTaxSimIbsPct(Number(e.target.value) || 0)}
+              className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+          </div>
+          <div>
+            <label className="block text-secondary-theme mb-1">Split Payment (%)</label>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={taxSimSplitPct}
+              onChange={(e) => setTaxSimSplitPct(Number(e.target.value) || 0)}
+              className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-base">
+          <div className="surface-elevated rounded-xl p-4">
+            <div className="text-secondary-theme">Imposto no DAS Padrão</div>
+            <div className="text-xl font-bold text-primary-theme mt-1">
+              {formatBRL(taxTransitionSim.simplesDasTaxCents)}
+            </div>
+          </div>
+          <div className="surface-elevated rounded-xl p-4">
+            <div className="text-secondary-theme">IVA por fora (Líquido c/ Crédito)</div>
+            <div className="text-xl font-bold text-cyan-400 mt-1">
+              {formatBRL(taxTransitionSim.ivaOutsideNetTaxCents)}
+            </div>
+            <div className="text-emerald-400 mt-0.5">
+              Crédito compras: {formatBRL(taxTransitionSim.ivaCreditRecoveredCents)}
+            </div>
+          </div>
+          <div className="surface-elevated rounded-xl p-4">
+            <div className="text-secondary-theme">Split Payment Retido na Venda</div>
+            <div className="text-xl font-bold text-amber-400 mt-1">
+              {formatBRL(taxTransitionSim.splitPaymentWithheldCents)}
+            </div>
+            <div className="text-secondary-theme mt-0.5">
+              Entra no caixa: {formatBRL(taxTransitionSim.cashReceivedAtSaleCents)}
+            </div>
+          </div>
+          <div className="surface-elevated rounded-xl p-4">
+            <div className="text-secondary-theme">Sugestão Tributária</div>
+            <div className="text-xl font-bold text-emerald-400 mt-1">
+              {taxTransitionSim.recommendedMode === 'iva_fora'
+                ? 'Optar por IVA por fora'
+                : 'Manter dentro do DAS'}
+            </div>
+            <div className="text-secondary-theme mt-0.5">
+              Crédito B2B p/ cliente: {formatBRL(taxTransitionSim.b2bCreditTransferredCents)}
+            </div>
+          </div>
         </div>
       </div>
     </div>

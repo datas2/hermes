@@ -193,6 +193,12 @@ export interface FinanceSettings {
   payrollTaxRegime?: PayrollTaxRegime;
   payrollInssPatronalPct?: number;
   payrollFgtsPct?: number;
+  fiscalRegime?: 'simples_comercio' | 'simples_servicos' | 'simples_iva_fora' | 'lucro_presumido';
+  cbsRatePct?: number;
+  ibsRatePct?: number;
+  accountantName?: string;
+  accountantEmail?: string;
+  accountantWhatsApp?: string;
   slaPolicy?: SlaPolicy;
   updatedAt: string;
 }
@@ -589,6 +595,38 @@ export interface ComplianceDocument {
   title: string; // Certificado Digital A1, Alvará, Contrato Social
   category: 'certificado' | 'alvara' | 'contrato' | 'certidao' | 'outro';
   expiresAt?: string; // YYYY-MM-DD
+  fileName?: string;
+  fileDataUrl?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type FiscalInvoiceType = 'nfe' | 'nfse' | 'nfce';
+export type FiscalInvoiceDirection = 'issued' | 'received';
+export type FiscalInvoiceStatus = 'authorized' | 'cancelled';
+
+export interface FiscalInvoice {
+  id: string;
+  type: FiscalInvoiceType;
+  direction: FiscalInvoiceDirection;
+  status: FiscalInvoiceStatus;
+  number: string;
+  series?: string;
+  accessKey?: string; // 44 dígitos
+  partnerId?: string | null;
+  partnerName: string;
+  competenceMonth: string; // YYYY-MM
+  issueDate: string; // YYYY-MM-DD
+  grossAmountCents: number;
+  issRetainedCents: number;
+  irrfRetainedCents: number;
+  csrfRetainedCents: number;
+  cbsCents?: number;
+  ibsCents?: number;
+  isCents?: number;
+  fileName?: string;
+  fileDataUrl?: string;
   notes?: string;
   createdAt: string;
   updatedAt: string;

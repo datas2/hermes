@@ -72,6 +72,11 @@ export function useFinanceData() {
     [],
     []
   );
+  const fiscalInvoices = useLiveQuery(
+    () => db.fiscalInvoices.orderBy('issueDate').reverse().toArray(),
+    [],
+    []
+  );
 
   return {
     accounts,
@@ -107,6 +112,7 @@ export function useFinanceData() {
     careerTracks,
     oneOnOnes,
     certifications,
-    salaryAdjustments
+    salaryAdjustments,
+    fiscalInvoices
   };
 }
