@@ -14,11 +14,14 @@ import type {
   Deal,
   DealActivity,
   Employee,
+  FieldVisit,
   FinanceSettings,
+  KnowledgeArticle,
   MessageTemplate,
   NpsSurvey,
   OfxImport,
   OfxRule,
+  OnboardingChecklist,
   Partner,
   PurchaseOrder,
   SupportTicket,
@@ -53,6 +56,9 @@ export class HermesDB extends Dexie {
   complianceDocs!: Table<ComplianceDocument, string>;
   tickets!: Table<SupportTicket, string>;
   npsSurveys!: Table<NpsSurvey, string>;
+  onboardings!: Table<OnboardingChecklist, string>;
+  fieldVisits!: Table<FieldVisit, string>;
+  knowledgeArticles!: Table<KnowledgeArticle, string>;
 
   constructor() {
     super('hermes_finance_db');
@@ -234,6 +240,37 @@ export class HermesDB extends Dexie {
       complianceDocs: 'id, category, expiresAt, updatedAt',
       tickets: 'id, code, partnerId, status, priority, slaDueAt, createdAt, updatedAt',
       npsSurveys: 'id, partnerId, respondedAt, createdAt'
+    });
+    this.version(10).stores({
+      accounts: 'id, name, type, active, updatedAt',
+      creditCards: 'id, name, accountId, active, updatedAt',
+      categories: 'id, name, dreGroup, type, active, updatedAt',
+      costCenters: 'id, name, code, active, updatedAt',
+      transactions:
+        'id, type, status, competenceDate, dueDate, settledDate, accountId, destinationAccountId, creditCardId, invoiceMonth, categoryId, costCenterId, partnerId, installmentGroupId, recurrenceGroupId, ofxFitId, ofxImportId, updatedAt',
+      attachments: 'id, transactionId, createdAt',
+      ofxImports: 'id, accountId, createdAt',
+      snapshots: 'id, &month, updatedAt',
+      partners: 'id, name, role, document, active, updatedAt',
+      budgets: 'id, month, categoryId, costCenterId, updatedAt',
+      closedMonths: 'month, closedAt',
+      financeSettings: 'id',
+      ofxRules: 'id, keyword, active, updatedAt',
+      catalogItems: 'id, name, type, active, updatedAt',
+      deals: 'id, stage, partnerId, source, nextFollowUpDate, ownerName, temperature, updatedAt',
+      dealActivities: 'id, dealId, createdAt',
+      messageTemplates: 'id, name, channel',
+      contracts: 'id, partnerId, status, endDate, updatedAt',
+      purchaseOrders: 'id, code, supplierId, status, expectedDeliveryDate, createdAt, updatedAt',
+      workOrders: 'id, code, stage, partnerId, dueDate, updatedAt',
+      employees: 'id, name, employmentType, active, updatedAt',
+      taxObligations: 'id, competenceMonth, dueDate, status, updatedAt',
+      complianceDocs: 'id, category, expiresAt, updatedAt',
+      tickets: 'id, code, partnerId, status, priority, slaDueAt, createdAt, updatedAt',
+      npsSurveys: 'id, partnerId, respondedAt, createdAt',
+      onboardings: 'id, partnerId, status, targetDate, updatedAt',
+      fieldVisits: 'id, partnerId, visitDate, status, updatedAt',
+      knowledgeArticles: 'id, category, title, updatedAt'
     });
   }
 }
@@ -461,7 +498,7 @@ interface SerializedAttachment {
 }
 
 export interface HermesBackupPayload {
-  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
   exportedAt: string;
   accounts: BankAccount[];
   creditCards: CreditCard[];
@@ -488,6 +525,9 @@ export interface HermesBackupPayload {
   complianceDocs?: ComplianceDocument[];
   tickets?: SupportTicket[];
   npsSurveys?: NpsSurvey[];
+  onboardings?: OnboardingChecklist[];
+  fieldVisits?: FieldVisit[];
+  knowledgeArticles?: KnowledgeArticle[];
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -536,7 +576,10 @@ export async function exportBackupJson(): Promise<string> {
     taxObligations,
     complianceDocs,
     tickets,
-    npsSurveys
+    npsSurveys,
+    onboardings,
+    fieldVisits,
+    knowledgeArticles
   ] = await Promise.all([
     db.accounts.toArray(),
     db.creditCards.toArray(),
@@ -562,7 +605,10 @@ export async function exportBackupJson(): Promise<string> {
     db.taxObligations.toArray(),
     db.complianceDocs.toArray(),
     db.tickets.toArray(),
-    db.npsSurveys.toArray()
+    db.npsSurveys.toArray(),
+    db.onboardings.toArray(),
+    db.fieldVisits.toArray(),
+    db.knowledgeArticles.toArray()
   ]);
 
   const serializedAttachments: SerializedAttachment[] = await Promise.all(
@@ -578,7 +624,7 @@ export async function exportBackupJson(): Promise<string> {
   );
 
   const payload: HermesBackupPayload = {
-    version: 9,
+    version: 10,
     exportedAt: new Date().toISOString(),
     accounts,
     creditCards,
@@ -604,7 +650,10 @@ export async function exportBackupJson(): Promise<string> {
     taxObligations,
     complianceDocs,
     tickets,
-    npsSurveys
+    npsSurveys,
+    onboardings,
+    fieldVisits,
+    knowledgeArticles
   };
 
   return JSON.stringify(payload, null, 2);
@@ -614,7 +663,7 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
   const parsed = JSON.parse(jsonText) as HermesBackupPayload;
   if (
     !parsed ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(parsed.version) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(parsed.version) ||
     !Array.isArray(parsed.transactions)
   ) {
     throw new Error('Arquivo de backup inválido ou incompatível.');
@@ -657,7 +706,10 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       db.taxObligations,
       db.complianceDocs,
       db.tickets,
-      db.npsSurveys
+      db.npsSurveys,
+      db.onboardings,
+      db.fieldVisits,
+      db.knowledgeArticles
     ],
     async () => {
       await Promise.all([
@@ -685,7 +737,10 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
         db.taxObligations.clear(),
         db.complianceDocs.clear(),
         db.tickets.clear(),
-        db.npsSurveys.clear()
+        db.npsSurveys.clear(),
+        db.onboardings.clear(),
+        db.fieldVisits.clear(),
+        db.knowledgeArticles.clear()
       ]);
 
       if (parsed.accounts?.length) await db.accounts.bulkPut(parsed.accounts);
@@ -713,6 +768,9 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       if (parsed.complianceDocs?.length) await db.complianceDocs.bulkPut(parsed.complianceDocs);
       if (parsed.tickets?.length) await db.tickets.bulkPut(parsed.tickets);
       if (parsed.npsSurveys?.length) await db.npsSurveys.bulkPut(parsed.npsSurveys);
+      if (parsed.onboardings?.length) await db.onboardings.bulkPut(parsed.onboardings);
+      if (parsed.fieldVisits?.length) await db.fieldVisits.bulkPut(parsed.fieldVisits);
+      if (parsed.knowledgeArticles?.length) await db.knowledgeArticles.bulkPut(parsed.knowledgeArticles);
     }
   );
 

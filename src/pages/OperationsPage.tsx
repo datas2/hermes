@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CheckSquare,
   ClipboardList,
+  Clock,
   Pencil,
   Plus,
   Trash2
@@ -33,6 +34,7 @@ export function OperationsPage() {
   const [dueDate, setDueDate] = useState(addDaysISO(today, 10));
   const [budgetInput, setBudgetInput] = useState('0,00');
   const [actualInput, setActualInput] = useState('0,00');
+  const [hourlyRateInput, setHourlyRateInput] = useState('120,00');
   const [tasks, setTasks] = useState<WorkOrderTask[]>([]);
   const [newTaskLabel, setNewTaskLabel] = useState('');
 
@@ -51,6 +53,7 @@ export function OperationsPage() {
     setDueDate(addDaysISO(today, 10));
     setBudgetInput('0,00');
     setActualInput('0,00');
+    setHourlyRateInput('120,00');
     setTasks([]);
     setNewTaskLabel('');
     setModalOpen(true);
@@ -64,6 +67,7 @@ export function OperationsPage() {
     setDueDate(w.dueDate);
     setBudgetInput((w.budgetedCostCents / 100).toFixed(2).replace('.', ','));
     setActualInput((w.actualCostCents / 100).toFixed(2).replace('.', ','));
+    setHourlyRateInput(((w.hourlyRateCents ?? 120_00) / 100).toFixed(2).replace('.', ','));
     setTasks(w.tasks);
     setNewTaskLabel('');
     setModalOpen(true);
@@ -80,6 +84,7 @@ export function OperationsPage() {
       dueDate,
       budgetedCostCents: parseBRLInput(budgetInput),
       actualCostCents: parseBRLInput(actualInput),
+      hourlyRateCents: parseBRLInput(hourlyRateInput) || 120_00,
       tasks,
       updatedAt: now
     };
@@ -113,6 +118,16 @@ export function OperationsPage() {
       stage: nextStage,
       completedAt: nextStage === 'done' ? today : undefined,
       updatedAt: now
+    });
+  };
+
+  const handleLogHours = async (w: WorkOrder, hoursToAdd: number) => {
+    const rate = w.hourlyRateCents ?? 120_00;
+    const extraCost = Math.round(hoursToAdd * rate);
+    await db.workOrders.update(w.id, {
+      loggedHours: (w.loggedHours || 0) + hoursToAdd,
+      actualCostCents: w.actualCostCents + extraCost,
+      updatedAt: new Date().toISOString()
     });
   };
 
@@ -204,6 +219,31 @@ export function OperationsPage() {
                           Custo: {formatBRL(w.actualCostCents)} / {formatBRL(w.budgetedCostCents)}
                         </p>
                       )}
+
+                      <div className="flex items-center justify-between gap-2 text-base">
+                        <span className="text-muted-theme inline-flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5" />
+                          {w.loggedHours || 0}h apontadas
+                        </span>
+                        {w.stage !== 'done' && (
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleLogHours(w, 1)}
+                              className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-400 font-semibold"
+                            >
+                              +1h
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleLogHours(w, 2)}
+                              className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-400 font-semibold"
+                            >
+                              +2h
+                            </button>
+                          </div>
+                        )}
+                      </div>
 
                       {w.tasks.length > 0 && (
                         <div className="space-y-1 pt-1 border-t border-theme">
@@ -325,6 +365,15 @@ export function OperationsPage() {
                   type="text"
                   value={actualInput}
                   onChange={(e) => setActualInput(e.target.value)}
+                  className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="block text-secondary-theme mb-1">Valor Hora Técnica (R$/h)</label>
+                <input
+                  type="text"
+                  value={hourlyRateInput}
+                  onChange={(e) => setHourlyRateInput(e.target.value)}
                   className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
                 />
               </div>

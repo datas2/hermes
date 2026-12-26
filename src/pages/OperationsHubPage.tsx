@@ -1,15 +1,36 @@
-import { ClipboardList, HeartHandshake, LifeBuoy, MapPin } from 'lucide-react';
+import {
+  BookOpen,
+  Calendar,
+  ClipboardList,
+  HeartHandshake,
+  LifeBuoy,
+  MapPin,
+  Rocket
+} from 'lucide-react';
 import { OperationsPage } from './OperationsPage';
 import { TicketsPage } from './TicketsPage';
 import { CustomerSuccessPage } from './CustomerSuccessPage';
 import { OperationsMapPage } from './OperationsMapPage';
+import { OnboardingPage } from './OnboardingPage';
+import { FieldVisitsPage } from './FieldVisitsPage';
+import { KnowledgeBasePage } from './KnowledgeBasePage';
 
-export type OperationsSubTab = 'work_orders' | 'tickets' | 'cs' | 'map';
+export type OperationsSubTab =
+  | 'work_orders'
+  | 'onboarding'
+  | 'tickets'
+  | 'visits'
+  | 'cs'
+  | 'kb'
+  | 'map';
 
 const OP_TABS: Array<{ id: OperationsSubTab; label: string; icon: typeof ClipboardList }> = [
   { id: 'work_orders', label: 'Projetos & OS', icon: ClipboardList },
+  { id: 'onboarding', label: 'Onboarding (30d)', icon: Rocket },
   { id: 'tickets', label: 'Chamados & SLA', icon: LifeBuoy },
+  { id: 'visits', label: 'Visitas em Campo', icon: Calendar },
   { id: 'cs', label: 'Sucesso do Cliente (NPS)', icon: HeartHandshake },
+  { id: 'kb', label: 'POPs & FAQ', icon: BookOpen },
   { id: 'map', label: 'Mapa Operacional', icon: MapPin }
 ];
 
@@ -45,8 +66,11 @@ export function OperationsHubPage({
       </div>
 
       {activeSubTab === 'work_orders' && <OperationsPage />}
+      {activeSubTab === 'onboarding' && <OnboardingPage />}
       {activeSubTab === 'tickets' && <TicketsPage />}
+      {activeSubTab === 'visits' && <FieldVisitsPage />}
       {activeSubTab === 'cs' && <CustomerSuccessPage />}
+      {activeSubTab === 'kb' && <KnowledgeBasePage />}
       {activeSubTab === 'map' && <OperationsMapPage />}
     </div>
   );

@@ -38,6 +38,9 @@ export function useFinanceData() {
   const complianceDocs = useLiveQuery(() => db.complianceDocs.orderBy('updatedAt').reverse().toArray(), [], []);
   const tickets = useLiveQuery(() => db.tickets.orderBy('createdAt').reverse().toArray(), [], []);
   const npsSurveys = useLiveQuery(() => db.npsSurveys.orderBy('respondedAt').reverse().toArray(), [], []);
+  const onboardings = useLiveQuery(() => db.onboardings.orderBy('targetDate').toArray(), [], []);
+  const fieldVisits = useLiveQuery(() => db.fieldVisits.orderBy('visitDate').toArray(), [], []);
+  const knowledgeArticles = useLiveQuery(() => db.knowledgeArticles.orderBy('updatedAt').reverse().toArray(), [], []);
 
   return {
     accounts,
@@ -63,6 +66,9 @@ export function useFinanceData() {
     taxObligations,
     complianceDocs,
     tickets,
-    npsSurveys
+    npsSurveys,
+    onboardings,
+    fieldVisits,
+    knowledgeArticles
   };
 }

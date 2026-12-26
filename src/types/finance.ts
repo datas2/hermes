@@ -376,6 +376,8 @@ export interface WorkOrder {
   dueDate: string; // YYYY-MM-DD
   budgetedCostCents: number;
   actualCostCents: number;
+  loggedHours?: number;
+  hourlyRateCents?: number;
   tasks: WorkOrderTask[];
   notes?: string;
   completedAt?: string;
@@ -426,6 +428,19 @@ export interface ComplianceDocument {
 export type TicketPriority = 'low' | 'medium' | 'high' | 'critical';
 export type TicketStatus = 'open' | 'in_progress' | 'waiting_customer' | 'resolved';
 
+export interface InlineImage {
+  id: string;
+  name: string;
+  dataUrl: string;
+}
+
+export interface TicketComment {
+  id: string;
+  author: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface SupportTicket {
   id: string;
   code: string;
@@ -440,6 +455,8 @@ export interface SupportTicket {
   resolvedAt?: string;
   csatScore?: number; // 1-5
   description?: string;
+  images?: InlineImage[];
+  comments?: TicketComment[];
   createdAt: string;
   updatedAt: string;
 }
@@ -451,4 +468,39 @@ export interface NpsSurvey {
   comment?: string;
   respondedAt: string; // YYYY-MM-DD
   createdAt: string;
+}
+
+export interface OnboardingChecklist {
+  id: string;
+  partnerId: string;
+  title: string;
+  steps: WorkOrderTask[];
+  startDate: string; // YYYY-MM-DD
+  targetDate: string; // YYYY-MM-DD
+  status: 'active' | 'completed';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FieldVisit {
+  id: string;
+  partnerId: string;
+  workOrderId?: string | null;
+  title: string;
+  visitDate: string; // YYYY-MM-DD
+  assignee?: string;
+  status: 'scheduled' | 'done' | 'cancelled';
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KnowledgeArticle {
+  id: string;
+  title: string;
+  category: 'sop' | 'faq' | 'implantacao' | 'suporte';
+  content: string;
+  images?: InlineImage[];
+  createdAt: string;
+  updatedAt: string;
 }
