@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, HeartHandshake, LineChart, Scale, ShoppingCart, Users } from 'lucide-react';
+import { BarChart3, HeartHandshake, HeartPulse, LineChart, Scale, ShoppingCart, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { MetricsPage } from './MetricsPage';
 import { CommercialMetricsPage } from './CommercialMetricsPage';
@@ -7,8 +7,16 @@ import { PurchasingMetricsPage } from './PurchasingMetricsPage';
 import { OperationsMetricsPage } from './OperationsMetricsPage';
 import { PeopleMetricsPage } from './PeopleMetricsPage';
 import { FiscalMetricsPage } from './FiscalMetricsPage';
+import { CompanyHealthPage } from './CompanyHealthPage';
 
-type MetricsArea = 'financeiro' | 'comercial' | 'operacoes' | 'compras' | 'pessoas' | 'fiscal';
+type MetricsArea =
+  | 'saude'
+  | 'financeiro'
+  | 'comercial'
+  | 'operacoes'
+  | 'compras'
+  | 'pessoas'
+  | 'fiscal';
 
 export function MetricsHubPage() {
   const { user } = useAuth();
@@ -16,9 +24,9 @@ export function MetricsHubPage() {
 
   const allowedAreas = useMemo<MetricsArea[]>(() => {
     if (role === 'admin')
-      return ['financeiro', 'comercial', 'operacoes', 'compras', 'pessoas', 'fiscal'];
+      return ['saude', 'financeiro', 'comercial', 'operacoes', 'compras', 'pessoas', 'fiscal'];
     if (role === 'rh') return ['pessoas'];
-    if (role === 'financeiro') return ['financeiro', 'pessoas', 'fiscal'];
+    if (role === 'financeiro') return ['saude', 'financeiro', 'pessoas', 'fiscal'];
     if (role === 'comercial') return ['comercial', 'operacoes'];
     if (role === 'operacoes') return ['operacoes'];
     return ['compras'];
@@ -33,6 +41,7 @@ export function MetricsHubPage() {
   }, [allowedAreas, area]);
 
   const tabMeta: Record<MetricsArea, { label: string; icon: typeof BarChart3 }> = {
+    saude: { label: 'Saúde 360º', icon: HeartPulse },
     financeiro: { label: 'Financeiro (Status Invest)', icon: BarChart3 },
     comercial: { label: 'Comercial & Unit Economics', icon: LineChart },
     operacoes: { label: 'Operações & CS', icon: HeartHandshake },
@@ -67,6 +76,7 @@ export function MetricsHubPage() {
         </div>
       )}
 
+      {area === 'saude' && <CompanyHealthPage />}
       {area === 'financeiro' && <MetricsPage />}
       {area === 'comercial' && <CommercialMetricsPage />}
       {area === 'operacoes' && <OperationsMetricsPage />}
