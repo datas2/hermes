@@ -13,6 +13,8 @@ import {
   Pencil,
   Plus,
   Printer,
+  RotateCcw,
+  Search,
   Sparkles,
   Trash2,
   Upload,
@@ -24,14 +26,20 @@ import { useFinanceData } from '../db/hooks';
 import { useAuth } from '../contexts/AuthContext';
 import {
   buildWhatsAppProposalUrl,
+  computeProposalMargin,
   computeProposalTotals,
   computeStockDeductions,
   generateFinanceTransactionsFromDeal
 } from '../lib/commercial';
-import { parseLeadsCsv, renderMessageTemplate, type ParsedLeadRow } from '../lib/commercialPlus';
+import {
+  parseLeadsCsv,
+  renderMessageTemplate,
+  suggestNextCadenceStep,
+  type ParsedLeadRow
+} from '../lib/commercialPlus';
 import { downloadCsvBR, formatCentsForCsv } from '../lib/csvExport';
 import { loadDemoData } from '../lib/demoSeed';
-import { addMonthsISO, formatBRL, formatDateBR, parseBRLInput, todayISO } from '../lib/format';
+import { addMonthsISO, formatBRL, formatDateBR, formatPercent, parseBRLInput, todayISO } from '../lib/format';
 import { Modal } from '../components/Modal';
 import type {
   CatalogItemType,
@@ -58,6 +66,10 @@ export function CrmPage() {
     useFinanceData();
   const today = todayISO();
   const [viewMode, setViewMode] = useState<'kanban' | 'won' | 'lost'>('kanban');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [tempFilter, setTempFilter] = useState<'all' | LeadTemperature>('all');
+  const [sourceFilter, setSourceFilter] = useState<'all' | LeadSource>('all');
+  const [ownerFilter, setOwnerFilter] = useState('all');
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Deal form modal
@@ -98,6 +110,7 @@ export function CrmPage() {
   const [timelineDeal, setTimelineDeal] = useState<Deal | null>(null);
   const [activityChannel, setActivityChannel] = useState<DealActivity['channel']>('whatsapp');
   const [activitySummary, setActivitySummary] = useState('');
+  const [scheduleCadence, setScheduleCadence] = useState(true);
   const [leadsModalOpen, setLeadsModalOpen] = useState(false);
   const [csvLeadRows, setCsvLeadRows] = useState<ParsedLeadRow[]>([]);
   const [csvLeadErrors, setCsvLeadErrors] = useState<string[]>([]);
@@ -108,6 +121,40 @@ export function CrmPage() {
   const [tplBody, setTplBody] = useState('');
 
   const partnerMap = useMemo(() => new Map(partners.map((p) => [p.id, p])), [partners]);
+
+  const ownerOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const d of deals) {
+      if (d.ownerName?.trim()) set.add(d.ownerName.trim());
+    }
+    return Array.from(set).sort();
+  }, [deals]);
+
+  const filteredDeals = useMemo(() => {
+    return deals.filter((d) => {
+      if (tempFilter !== 'all' && (d.temperature || 'warm') !== tempFilter) return false;
+      if (sourceFilter !== 'all' && d.source !== sourceFilter) return false;
+      if (ownerFilter !== 'all' && (d.ownerName || '') !== ownerFilter) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const pName = d.partnerId ? partnerMap.get(d.partnerId)?.name.toLowerCase() || '' : '';
+        const cName = (d.contactName || '').toLowerCase();
+        if (
+          !d.title.toLowerCase().includes(q) &&
+          !pName.includes(q) &&
+          !cName.includes(q)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [deals, tempFilter, sourceFilter, ownerFilter, searchQuery, partnerMap]);
+
+  const liveMargin = useMemo(
+    () => computeProposalMargin(items, parseBRLInput(discountInput), catalogItems),
+    [items, discountInput, catalogItems]
+  );
 
   const dueFollowUps = useMemo(
     () =>
@@ -369,15 +416,36 @@ export function CrmPage() {
   const handleAddActivity = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!timelineDeal || !activitySummary.trim()) return;
+    const now = new Date().toISOString();
     await db.dealActivities.put({
       id: crypto.randomUUID(),
       dealId: timelineDeal.id,
       channel: activityChannel,
       summary: activitySummary.trim(),
       createdBy: user?.name || user?.email,
-      createdAt: new Date().toISOString()
+      createdAt: now
     });
+    if (scheduleCadence) {
+      const nextStep = suggestNextCadenceStep(activityChannel, today);
+      await db.deals.update(timelineDeal.id, {
+        nextFollowUpDate: nextStep.nextDate,
+        nextFollowUpChannel: nextStep.nextChannel,
+        updatedAt: now
+      });
+    }
     setActivitySummary('');
+  };
+
+  const handleReactivateDeal = async (deal: Deal) => {
+    await db.deals.update(deal.id, {
+      stage: 'contact',
+      lostAt: undefined,
+      lossReason: undefined,
+      lossNotes: undefined,
+      nextFollowUpDate: today,
+      updatedAt: new Date().toISOString()
+    });
+    setFeedback(`Oportunidade "${deal.title}" reativada para a etapa Contato Feito.`);
   };
 
   const handleLeadsCsvSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -617,11 +685,61 @@ export function CrmPage() {
         </div>
       </div>
 
+      {/* Filtros Rápidos do Funil */}
+      <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center gap-2.5 no-print">
+        <div className="relative flex-1 min-w-52">
+          <Search className="w-4 h-4 text-muted-theme absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            placeholder="Buscar negócio ou cliente..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full surface-elevated rounded-xl pl-9 pr-3 py-2 text-base text-primary-theme"
+          />
+        </div>
+        <select
+          value={tempFilter}
+          onChange={(e) => setTempFilter(e.target.value as 'all' | LeadTemperature)}
+          className="surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
+        >
+          <option value="all">Todas temperaturas</option>
+          <option value="hot">Quente</option>
+          <option value="warm">Morno</option>
+          <option value="cold">Frio</option>
+        </select>
+        <select
+          value={sourceFilter}
+          onChange={(e) => setSourceFilter(e.target.value as 'all' | LeadSource)}
+          className="surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
+        >
+          <option value="all">Todas origens</option>
+          <option value="prospeccao_ativa">Prospecção Ativa</option>
+          <option value="indicacao">Indicação</option>
+          <option value="trafego_pago">Tráfego Pago</option>
+          <option value="site">Site / Orgânico</option>
+          <option value="outro">Outro</option>
+        </select>
+        {ownerOptions.length > 0 && (
+          <select
+            value={ownerFilter}
+            onChange={(e) => setOwnerFilter(e.target.value)}
+            className="surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
+          >
+            <option value="all">Todos vendedores</option>
+            {ownerOptions.map((o) => (
+              <option key={o} value={o}>
+                {o}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
       {/* Kanban Board */}
       {viewMode === 'kanban' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4 items-start">
           {ACTIVE_STAGES.map((col, colIdx) => {
-            const colDeals = deals.filter((d) => d.stage === col.id);
+            const colDeals = filteredDeals.filter((d) => d.stage === col.id);
             const colSum = colDeals.reduce(
               (s, d) => s + computeProposalTotals(d.items, d.discountCents).grandTotalCents,
               0
@@ -782,14 +900,19 @@ export function CrmPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/40">
-              {deals
+              {filteredDeals
                 .filter((d) => d.stage === viewMode)
                 .map((d) => {
                   const p = d.partnerId ? partnerMap.get(d.partnerId) : undefined;
                   const totals = computeProposalTotals(d.items, d.discountCents);
                   return (
                     <tr key={d.id}>
-                      <td className="py-3 px-4 font-medium text-primary-theme">{d.title}</td>
+                      <td className="py-3 px-4 font-medium text-primary-theme">
+                        {d.title}
+                        {d.stage === 'lost' && d.lossReason && (
+                          <span className="block text-rose-400">Motivo: {d.lossReason}</span>
+                        )}
+                      </td>
                       <td className="py-3 px-4 text-secondary-theme">
                         {p?.name || d.contactName || '—'}
                       </td>
@@ -799,7 +922,17 @@ export function CrmPage() {
                       <td className="py-3 px-4 text-right font-semibold text-emerald-400">
                         {formatBRL(totals.grandTotalCents)}
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        {d.stage === 'lost' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleReactivateDeal(d)}
+                            className="p-1.5 text-emerald-400 mr-1"
+                            title="Reativar negócio para o funil"
+                          >
+                            <RotateCcw className="w-4 h-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setProposalDeal(d)}
@@ -1108,6 +1241,32 @@ export function CrmPage() {
             </div>
           </div>
 
+          {/* Calculadora de Margem da Proposta */}
+          {items.length > 0 && (
+            <div
+              className={`rounded-xl p-3.5 border flex flex-wrap items-center justify-between gap-3 ${
+                liveMargin.grossMargin !== null && liveMargin.grossMargin < 0.2
+                  ? 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                  : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+              }`}
+            >
+              <div>
+                <span className="font-semibold">
+                  Margem Bruta da Proposta: {formatPercent(liveMargin.grossMargin, 1)}
+                </span>
+                <span className="ml-3 text-secondary-theme">
+                  (Receita: {formatBRL(liveMargin.revenueCents)} • Custo Catálogo:{' '}
+                  {formatBRL(liveMargin.costCents)})
+                </span>
+              </div>
+              {liveMargin.grossMargin !== null && liveMargin.grossMargin < 0.2 && (
+                <span className="font-semibold text-rose-400">
+                  Atenção: margem abaixo de 20%
+                </span>
+              )}
+            </div>
+          )}
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -1344,6 +1503,15 @@ export function CrmPage() {
               Registrar
             </button>
           </form>
+
+          <label className="flex items-center gap-2 text-cyan-400">
+            <input
+              type="checkbox"
+              checked={scheduleCadence}
+              onChange={(e) => setScheduleCadence(e.target.checked)}
+            />
+            Cadência automática: agendar próximo passo ({suggestNextCadenceStep(activityChannel, today).label})
+          </label>
 
           <div className="space-y-2 max-h-72 overflow-y-auto">
             {dealActivities.filter((a) => a.dealId === timelineDeal?.id).length === 0 ? (
