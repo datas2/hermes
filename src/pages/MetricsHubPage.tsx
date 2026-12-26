@@ -1,22 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, HeartHandshake, LineChart, ShoppingCart, Users } from 'lucide-react';
+import { BarChart3, HeartHandshake, LineChart, Scale, ShoppingCart, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { MetricsPage } from './MetricsPage';
 import { CommercialMetricsPage } from './CommercialMetricsPage';
 import { PurchasingMetricsPage } from './PurchasingMetricsPage';
 import { OperationsMetricsPage } from './OperationsMetricsPage';
 import { PeopleMetricsPage } from './PeopleMetricsPage';
+import { FiscalMetricsPage } from './FiscalMetricsPage';
 
-type MetricsArea = 'financeiro' | 'comercial' | 'operacoes' | 'compras' | 'pessoas';
+type MetricsArea = 'financeiro' | 'comercial' | 'operacoes' | 'compras' | 'pessoas' | 'fiscal';
 
 export function MetricsHubPage() {
   const { user } = useAuth();
   const role = user?.role || 'admin';
 
   const allowedAreas = useMemo<MetricsArea[]>(() => {
-    if (role === 'admin') return ['financeiro', 'comercial', 'operacoes', 'compras', 'pessoas'];
+    if (role === 'admin')
+      return ['financeiro', 'comercial', 'operacoes', 'compras', 'pessoas', 'fiscal'];
     if (role === 'rh') return ['pessoas'];
-    if (role === 'financeiro') return ['financeiro', 'pessoas'];
+    if (role === 'financeiro') return ['financeiro', 'pessoas', 'fiscal'];
     if (role === 'comercial') return ['comercial', 'operacoes'];
     if (role === 'operacoes') return ['operacoes'];
     return ['compras'];
@@ -35,7 +37,8 @@ export function MetricsHubPage() {
     comercial: { label: 'Comercial & Unit Economics', icon: LineChart },
     operacoes: { label: 'Operações & CS', icon: HeartHandshake },
     compras: { label: 'Compras & Suprimentos', icon: ShoppingCart },
-    pessoas: { label: 'Pessoas & Folha', icon: Users }
+    pessoas: { label: 'Pessoas & Folha', icon: Users },
+    fiscal: { label: 'Fiscal & Tributário', icon: Scale }
   };
 
   return (
@@ -69,6 +72,7 @@ export function MetricsHubPage() {
       {area === 'operacoes' && <OperationsMetricsPage />}
       {area === 'compras' && <PurchasingMetricsPage />}
       {area === 'pessoas' && <PeopleMetricsPage />}
+      {area === 'fiscal' && <FiscalMetricsPage />}
     </div>
   );
 }
