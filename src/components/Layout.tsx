@@ -54,7 +54,7 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
   roles: Array<'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh'>;
 }> = [
-  { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard, roles: ['admin', 'financeiro', 'rh'] },
+  { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard, roles: ['admin', 'financeiro'] },
   { id: 'finance', label: 'Financeiro', icon: Wallet, roles: ['admin', 'financeiro'] },
   { id: 'commercial', label: 'Comercial', icon: Briefcase, roles: ['admin', 'comercial'] },
   { id: 'operations', label: 'Operações & CS', icon: ClipboardList, roles: ['admin', 'comercial', 'operacoes'] },

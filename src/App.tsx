@@ -81,7 +81,7 @@ function HermesShell() {
         setActiveTab('purchasing');
       }
     } else if (user?.role === 'rh') {
-      if (!['dashboard', 'people', 'metrics'].includes(activeTab)) {
+      if (!['people', 'metrics'].includes(activeTab)) {
         setActiveTab('people');
       }
     } else if (user?.role === 'financeiro') {
