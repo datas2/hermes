@@ -147,6 +147,28 @@ export class HermesDB extends Dexie {
       contracts: 'id, partnerId, status, endDate, updatedAt',
       purchaseOrders: 'id, code, supplierId, status, expectedDeliveryDate, updatedAt'
     });
+    this.version(7).stores({
+      accounts: 'id, name, type, active, updatedAt',
+      creditCards: 'id, name, accountId, active, updatedAt',
+      categories: 'id, name, dreGroup, type, active, updatedAt',
+      costCenters: 'id, name, code, active, updatedAt',
+      transactions:
+        'id, type, status, competenceDate, dueDate, settledDate, accountId, destinationAccountId, creditCardId, invoiceMonth, categoryId, costCenterId, partnerId, installmentGroupId, recurrenceGroupId, ofxFitId, ofxImportId, updatedAt',
+      attachments: 'id, transactionId, createdAt',
+      ofxImports: 'id, accountId, createdAt',
+      snapshots: 'id, &month, updatedAt',
+      partners: 'id, name, role, document, active, updatedAt',
+      budgets: 'id, month, categoryId, costCenterId, updatedAt',
+      closedMonths: 'month, closedAt',
+      financeSettings: 'id',
+      ofxRules: 'id, keyword, active, updatedAt',
+      catalogItems: 'id, name, type, active, updatedAt',
+      deals: 'id, stage, partnerId, source, nextFollowUpDate, ownerName, temperature, updatedAt',
+      dealActivities: 'id, dealId, createdAt',
+      messageTemplates: 'id, name, channel',
+      contracts: 'id, partnerId, status, endDate, updatedAt',
+      purchaseOrders: 'id, code, supplierId, status, expectedDeliveryDate, createdAt, updatedAt'
+    });
   }
 }
 
