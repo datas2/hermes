@@ -1,5 +1,54 @@
 export type UserRole = 'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh';
 
+export type RebacScope = 'own_only' | 'department' | 'all';
+
+export type AppModuleId =
+  | 'dashboard'
+  | 'finance'
+  | 'commercial'
+  | 'operations'
+  | 'purchasing'
+  | 'people'
+  | 'fiscal'
+  | 'metrics'
+  | 'registry'
+  | 'settings';
+
+export type MetricsAreaId =
+  | 'saude'
+  | 'financeiro'
+  | 'comercial'
+  | 'operacoes'
+  | 'compras'
+  | 'pessoas'
+  | 'fiscal';
+
+export interface AccessPolicy {
+  id: string; // e.g. 'role:comercial' or 'user:email@empresa.com'
+  subjectType: 'role' | 'user';
+  subjectKey: string; // role name or lowercase email
+  employeeId?: string | null;
+  role: UserRole;
+  rebacScope: RebacScope;
+  allowedModules: AppModuleId[];
+  allowedMetrics: MetricsAreaId[];
+  canExportData: boolean;
+  canApprovePurchases: boolean;
+  canManagePayroll: boolean;
+  active: boolean;
+  updatedBy?: string;
+  updatedAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  actorEmail: string;
+  action: string;
+  target: string;
+  details: string;
+}
+
 export interface UserSession {
   email: string;
   name: string;

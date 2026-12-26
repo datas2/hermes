@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BarChart3, HeartHandshake, HeartPulse, LineChart, Scale, ShoppingCart, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useFinanceData } from '../db/hooks';
+import { resolveEffectiveAccess } from '../lib/accessControl';
 import { MetricsPage } from './MetricsPage';
 import { CommercialMetricsPage } from './CommercialMetricsPage';
 import { PurchasingMetricsPage } from './PurchasingMetricsPage';
@@ -20,17 +22,16 @@ type MetricsArea =
 
 export function MetricsHubPage() {
   const { user } = useAuth();
-  const role = user?.role || 'admin';
+  const { accessPolicies, employees } = useFinanceData();
+  const effectiveAccess = useMemo(
+    () => resolveEffectiveAccess(user, accessPolicies, employees),
+    [user, accessPolicies, employees]
+  );
 
-  const allowedAreas = useMemo<MetricsArea[]>(() => {
-    if (role === 'admin')
-      return ['saude', 'financeiro', 'comercial', 'operacoes', 'compras', 'pessoas', 'fiscal'];
-    if (role === 'rh') return ['pessoas'];
-    if (role === 'financeiro') return ['saude', 'financeiro', 'pessoas', 'fiscal'];
-    if (role === 'comercial') return ['comercial', 'operacoes'];
-    if (role === 'operacoes') return ['operacoes'];
-    return ['compras'];
-  }, [role]);
+  const allowedAreas = useMemo<MetricsArea[]>(
+    () => (effectiveAccess.allowedMetrics.length > 0 ? effectiveAccess.allowedMetrics : ['financeiro']),
+    [effectiveAccess.allowedMetrics]
+  );
 
   const [area, setArea] = useState<MetricsArea>(allowedAreas[0]);
 

@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Download, FolderTree, Lock, Plus, ShieldCheck, Sparkles, Tags, Unlock, Upload } from 'lucide-react';
+import { Download, FolderTree, Lock, Plus, ShieldAlert, ShieldCheck, Sparkles, Tags, Unlock, Upload } from 'lucide-react';
 import { db, exportBackupJson, importBackupJson } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { useAuth } from '../contexts/AuthContext';
 import { loadDemoData } from '../lib/demoSeed';
 import { currentMonthISO, formatDateBR, formatMonthBR, parseBRLInput } from '../lib/format';
+import { AdminCockpitPage } from './AdminCockpitPage';
 import type { DreGroup } from '../types/finance';
 
 const DRE_GROUP_LABELS: Record<DreGroup, string> = {
@@ -19,6 +20,8 @@ const DRE_GROUP_LABELS: Record<DreGroup, string> = {
 
 export function SettingsPage() {
   const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
+  const [settingsTab, setSettingsTab] = useState<'general' | 'admin'>('general');
   const { categories, costCenters, closedMonths, financeSettings } = useFinanceData();
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [monthToClose, setMonthToClose] = useState(currentMonthISO());
@@ -147,7 +150,40 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Backup & Restore */}
+      {isAdmin && (
+        <div className="surface-card rounded-2xl p-2 flex flex-wrap gap-2 no-print">
+          <button
+            type="button"
+            onClick={() => setSettingsTab('general')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-base font-semibold transition ${
+              settingsTab === 'general'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-secondary-theme hover:text-primary-theme'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            Parâmetros &amp; Backup
+          </button>
+          <button
+            type="button"
+            onClick={() => setSettingsTab('admin')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-base font-semibold transition ${
+              settingsTab === 'admin'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-secondary-theme hover:text-primary-theme'
+            }`}
+          >
+            <ShieldAlert className="w-4 h-4" />
+            Cockpit Admin &amp; ReBAC
+          </button>
+        </div>
+      )}
+
+      {settingsTab === 'admin' && isAdmin ? (
+        <AdminCockpitPage />
+      ) : (
+        <>
+          {/* Backup & Restore */}
       <div className="surface-card rounded-2xl p-6 space-y-4">
         <div>
           <h3 className="text-base font-semibold text-primary-theme">
@@ -457,6 +493,8 @@ export function SettingsPage() {
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

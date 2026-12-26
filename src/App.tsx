@@ -1,7 +1,9 @@
-import { Component, useEffect, useState, type ReactNode } from 'react';
+import { Component, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
-import { ensureDefaultSeed } from './db/database';
+import { db, ensureDefaultSeed } from './db/database';
+import { resolveEffectiveAccess } from './lib/accessControl';
 import { Layout, type NavTab } from './components/Layout';
 import { LoginPage } from './components/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -58,6 +60,12 @@ function HermesShell() {
   const [registrySubTab, setRegistrySubTab] = useState<RegistrySubTab>('partners');
   const [seeded, setSeeded] = useState(false);
   const [seedError, setSeedError] = useState<string | null>(null);
+  const employees = useLiveQuery(() => db.employees.toArray(), [], []);
+  const accessPolicies = useLiveQuery(() => db.accessPolicies.toArray(), [], []);
+  const effectiveAccess = useMemo(
+    () => resolveEffectiveAccess(user, accessPolicies, employees),
+    [user, accessPolicies, employees]
+  );
 
   useEffect(() => {
     ensureDefaultSeed()
@@ -68,28 +76,11 @@ function HermesShell() {
   }, []);
 
   useEffect(() => {
-    if (user?.role === 'comercial') {
-      if (!['commercial', 'operations', 'people', 'metrics', 'registry'].includes(activeTab)) {
-        setActiveTab('commercial');
-      }
-    } else if (user?.role === 'operacoes') {
-      if (!['operations', 'people', 'metrics', 'registry'].includes(activeTab)) {
-        setActiveTab('operations');
-      }
-    } else if (user?.role === 'compras') {
-      if (!['purchasing', 'people', 'metrics', 'registry'].includes(activeTab)) {
-        setActiveTab('purchasing');
-      }
-    } else if (user?.role === 'rh') {
-      if (!['people', 'metrics'].includes(activeTab)) {
-        setActiveTab('people');
-      }
-    } else if (user?.role === 'financeiro') {
-      if (['commercial', 'operations', 'purchasing'].includes(activeTab)) {
-        setActiveTab('dashboard');
-      }
+    if (!user || effectiveAccess.allowedModules.length === 0) return;
+    if (!effectiveAccess.allowedModules.includes(activeTab)) {
+      setActiveTab(effectiveAccess.allowedModules[0]);
     }
-  }, [user, activeTab]);
+  }, [user, effectiveAccess, activeTab]);
 
   const handleNavigate = (tab: NavTab, subTab?: string) => {
     setActiveTab(tab);

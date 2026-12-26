@@ -77,6 +77,12 @@ export function useFinanceData() {
     [],
     []
   );
+  const accessPolicies = useLiveQuery(() => db.accessPolicies.toArray(), [], []);
+  const auditLogs = useLiveQuery(
+    () => db.auditLogs.orderBy('timestamp').reverse().toArray(),
+    [],
+    []
+  );
 
   return {
     accounts,
@@ -113,6 +119,8 @@ export function useFinanceData() {
     oneOnOnes,
     certifications,
     salaryAdjustments,
-    fiscalInvoices
+    fiscalInvoices,
+    accessPolicies,
+    auditLogs
   };
 }

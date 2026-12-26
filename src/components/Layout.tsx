@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/database';
+import { resolveEffectiveAccess } from '../lib/accessControl';
 import {
   LayoutDashboard,
   Wallet,
@@ -70,11 +71,10 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const employees = useLiveQuery(() => db.employees.toArray(), [], []);
-  const isActiveSelfEmployee = Boolean(
-    user?.email &&
-      employees.some(
-        (e) => e.active && e.email && e.email.trim().toLowerCase() === user.email.trim().toLowerCase()
-      )
+  const accessPolicies = useLiveQuery(() => db.accessPolicies.toArray(), [], []);
+  const effectiveAccess = useMemo(
+    () => resolveEffectiveAccess(user, accessPolicies, employees),
+    [user, accessPolicies, employees]
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -160,8 +160,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
           {NAV_ITEMS.filter(
             (item) =>
               !user ||
-              item.roles.includes(user.role) ||
-              (item.id === 'people' && isActiveSelfEmployee)
+              (!effectiveAccess.revoked && effectiveAccess.allowedModules.includes(item.id))
           ).map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
