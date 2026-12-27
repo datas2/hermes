@@ -1,5 +1,19 @@
 import React, { useState } from 'react';
-import { Download, FolderTree, Lock, Plus, ShieldAlert, ShieldCheck, Sparkles, Tags, Unlock, Upload } from 'lucide-react';
+import {
+  Building2,
+  Clock,
+  Download,
+  FolderTree,
+  Lock,
+  Plus,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Tags,
+  Trash2,
+  Unlock,
+  Upload
+} from 'lucide-react';
 import { db, exportBackupJson, importBackupJson } from '../db/database';
 import {
   decryptBackupText,
@@ -24,7 +38,7 @@ const DRE_GROUP_LABELS: Record<DreGroup, string> = {
 };
 
 export function SettingsPage() {
-  const { user } = useAuth();
+  const { user, health } = useAuth();
   const isAdmin = user?.role === 'admin';
   const [settingsTab, setSettingsTab] = useState<'general' | 'admin'>('general');
   const { categories, costCenters, closedMonths, financeSettings } = useFinanceData();
@@ -36,6 +50,28 @@ export function SettingsPage() {
   const [approvalLimitInput, setApprovalLimitInput] = useState(() =>
     ((financeSettings?.purchaseApprovalLimitCents ?? 500_000) / 100).toFixed(2).replace('.', ',')
   );
+  const [salesTargetInput, setSalesTargetInput] = useState(() =>
+    ((financeSettings?.monthlySalesTargetCents ?? 0) / 100).toFixed(2).replace('.', ',')
+  );
+  const [stockAlertDays, setStockAlertDays] = useState(
+    () => financeSettings?.stockCoverageAlertDays ?? 15
+  );
+  const [inactivityMinutes, setInactivityMinutes] = useState(
+    () => financeSettings?.inactivityTimeoutMinutes ?? 0
+  );
+
+  // Dados da Empresa
+  const [companyName, setCompanyName] = useState(() => financeSettings?.companyName || '');
+  const [companyDocument, setCompanyDocument] = useState(() => financeSettings?.companyDocument || '');
+  const [companyAddress, setCompanyAddress] = useState(() => financeSettings?.companyAddress || '');
+  const [companyPhone, setCompanyPhone] = useState(() => financeSettings?.companyPhone || '');
+  const [companyEmail, setCompanyEmail] = useState(() => financeSettings?.companyEmail || '');
+
+  // Backup reminder & Danger zone
+  const [lastBackupAt, setLastBackupAt] = useState(
+    () => localStorage.getItem('hermes_last_backup_at') || ''
+  );
+  const [confirmResetText, setConfirmResetText] = useState('');
   const [slaCritical, setSlaCritical] = useState(
     () => financeSettings?.slaPolicy?.criticalHours ?? 4
   );
@@ -65,6 +101,9 @@ export function SettingsPage() {
       : `hermes-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    const nowIso = new Date().toISOString();
+    localStorage.setItem('hermes_last_backup_at', nowIso);
+    setLastBackupAt(nowIso);
     setStatusMessage(
       backupPassword.trim()
         ? 'Backup criptografado (AES-256-GCM) exportado com sucesso.'
@@ -146,10 +185,13 @@ export function SettingsPage() {
     e.preventDefault();
     const now = new Date().toISOString();
     await db.financeSettings.put({
+      ...financeSettings,
       id: 'default',
       emergencyReserveMonths: Math.max(1, Math.min(24, reserveMonths)),
-      monthlySalesTargetCents: financeSettings?.monthlySalesTargetCents,
+      monthlySalesTargetCents: parseBRLInput(salesTargetInput),
       purchaseApprovalLimitCents: parseBRLInput(approvalLimitInput),
+      stockCoverageAlertDays: Math.max(1, Math.min(365, stockAlertDays)),
+      inactivityTimeoutMinutes: Math.max(0, inactivityMinutes),
       slaPolicy:
         user?.role === 'admin'
           ? {
@@ -163,7 +205,31 @@ export function SettingsPage() {
           : financeSettings?.slaPolicy,
       updatedAt: now
     });
-    setStatusMessage('Parâmetros e Política de SLA atualizados.');
+    setStatusMessage('Parâmetros globais, metas e política de SLA atualizados.');
+  };
+
+  const handleSaveCompany = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const now = new Date().toISOString();
+    await db.financeSettings.put({
+      ...financeSettings,
+      id: 'default',
+      emergencyReserveMonths: financeSettings?.emergencyReserveMonths ?? reserveMonths,
+      companyName: companyName.trim() || undefined,
+      companyDocument: companyDocument.trim() || undefined,
+      companyAddress: companyAddress.trim() || undefined,
+      companyPhone: companyPhone.trim() || undefined,
+      companyEmail: companyEmail.trim() || undefined,
+      updatedAt: now
+    });
+    setStatusMessage('Dados institucionais da empresa salvos.');
+  };
+
+  const handleResetLocalDatabase = async () => {
+    if (!isAdmin || confirmResetText.trim().toUpperCase() !== 'ZERAR') return;
+    await db.delete();
+    localStorage.removeItem('hermes_last_backup_at');
+    window.location.reload();
   };
 
   return (
@@ -210,6 +276,11 @@ export function SettingsPage() {
           <p className="text-base text-secondary-theme mt-1">
             Exporte todos os seus dados (contas, cartões, lançamentos, anexos, OFX e snapshots) em
             um arquivo <code className="font-mono">.json</code> ou restaure em outro navegador.
+          </p>
+          <p className="text-base text-amber-400 mt-1">
+            {lastBackupAt
+              ? `Último backup exportado em: ${formatDateBR(lastBackupAt.slice(0, 10))}`
+              : 'Nenhum backup exportado neste navegador ainda — recomendamos exportar regularmente.'}
           </p>
         </div>
 
@@ -359,6 +430,43 @@ export function SettingsPage() {
                 value={approvalLimitInput}
                 onChange={(e) => setApprovalLimitInput(e.target.value)}
                 className="w-36 surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-base text-secondary-theme mb-1">
+                Meta Vendas/Mês (R$)
+              </label>
+              <input
+                type="text"
+                value={salesTargetInput}
+                onChange={(e) => setSalesTargetInput(e.target.value)}
+                className="w-36 surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-base text-secondary-theme mb-1">
+                Alerta Estoque (dias)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={365}
+                value={stockAlertDays}
+                onChange={(e) => setStockAlertDays(Number(e.target.value) || 15)}
+                className="w-28 surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-base text-secondary-theme mb-1">
+                Auto-logout (min, 0=off)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={480}
+                value={inactivityMinutes}
+                onChange={(e) => setInactivityMinutes(Number(e.target.value) || 0)}
+                className="w-32 surface-elevated rounded-xl px-3 py-2 text-base text-primary-theme"
               />
             </div>
             {user?.role === 'admin' && (
@@ -517,6 +625,109 @@ export function SettingsPage() {
               </div>
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* Dados da Empresa & Status de Segurança */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <form onSubmit={(e) => void handleSaveCompany(e)} className="surface-card rounded-2xl p-5 space-y-4 text-base">
+          <h3 className="text-base font-semibold text-primary-theme flex items-center gap-2">
+            <Building2 className="w-4 h-4 text-cyan-400" />
+            Dados da Empresa (PDFs &amp; Documentos)
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="text"
+              value={companyName}
+              onChange={(e) => setCompanyName(e.target.value)}
+              placeholder="Razão Social / Nome Fantasia"
+              className="surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+            <input
+              type="text"
+              value={companyDocument}
+              onChange={(e) => setCompanyDocument(e.target.value)}
+              placeholder="CNPJ"
+              className="surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+            <input
+              type="text"
+              value={companyPhone}
+              onChange={(e) => setCompanyPhone(e.target.value)}
+              placeholder="Telefone / WhatsApp"
+              className="surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+            <input
+              type="email"
+              value={companyEmail}
+              onChange={(e) => setCompanyEmail(e.target.value)}
+              placeholder="E-mail institucional"
+              className="surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+          </div>
+          <input
+            type="text"
+            value={companyAddress}
+            onChange={(e) => setCompanyAddress(e.target.value)}
+            placeholder="Endereço completo"
+            className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+          />
+          <button
+            type="submit"
+            className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-semibold"
+          >
+            Salvar Dados da Empresa
+          </button>
+        </form>
+
+        <div className="surface-card rounded-2xl p-5 space-y-4 text-base">
+          <h3 className="text-base font-semibold text-primary-theme flex items-center gap-2">
+            <Clock className="w-4 h-4 text-emerald-400" />
+            Saúde de Segurança &amp; Zona de Perigo
+          </h3>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="surface-elevated rounded-xl p-3">
+              <div className="text-secondary-theme">Google OAuth</div>
+              <div className={health?.oauthConfigured ? 'text-emerald-400 font-semibold' : 'text-amber-400 font-semibold'}>
+                {health?.oauthConfigured ? 'Configurado' : 'Modo Local'}
+              </div>
+            </div>
+            <div className="surface-elevated rounded-xl p-3">
+              <div className="text-secondary-theme">Dev Login</div>
+              <div className={health?.allowDevLogin ? 'text-amber-400 font-semibold' : 'text-emerald-400 font-semibold'}>
+                {health?.allowDevLogin ? 'Habilitado (Dev)' : 'Desabilitado'}
+              </div>
+            </div>
+          </div>
+
+          {isAdmin && (
+            <div className="pt-3 border-t border-rose-500/30 space-y-2">
+              <div className="font-semibold text-rose-400 flex items-center gap-1.5">
+                <Trash2 className="w-4 h-4" />
+                Zona de Perigo: Zerar Base Local (IndexedDB)
+              </div>
+              <p className="text-secondary-theme">
+                Digite <strong>ZERAR</strong> para apagar todos os dados locais deste navegador.
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={confirmResetText}
+                  onChange={(e) => setConfirmResetText(e.target.value)}
+                  placeholder="Digite ZERAR"
+                  className="w-40 surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                />
+                <button
+                  type="button"
+                  disabled={confirmResetText.trim().toUpperCase() !== 'ZERAR'}
+                  onClick={() => void handleResetLocalDatabase()}
+                  className="px-4 py-2 rounded-xl bg-rose-500 text-white font-semibold disabled:opacity-40"
+                >
+                  Limpar Tudo
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
         </>

@@ -52,7 +52,7 @@ class AppErrorBoundary extends Component<
 }
 
 function HermesShell() {
-  const { user, loading } = useAuth();
+  const { user, loading, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [financeSubTab, setFinanceSubTab] = useState<FinanceSubTab>('transactions');
   const [commercialSubTab, setCommercialSubTab] = useState<CommercialSubTab>('crm');
@@ -62,10 +62,33 @@ function HermesShell() {
   const [seedError, setSeedError] = useState<string | null>(null);
   const employees = useLiveQuery(() => db.employees.toArray(), [], []);
   const accessPolicies = useLiveQuery(() => db.accessPolicies.toArray(), [], []);
+  const financeSettings = useLiveQuery(() => db.financeSettings.get('default'), [], undefined);
   const effectiveAccess = useMemo(
     () => resolveEffectiveAccess(user, accessPolicies, employees),
     [user, accessPolicies, employees]
   );
+
+  useEffect(() => {
+    const minutes = financeSettings?.inactivityTimeoutMinutes ?? 0;
+    if (!user || minutes <= 0) return;
+
+    let timer: ReturnType<typeof setTimeout>;
+    const resetTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        void logout();
+      }, minutes * 60_000);
+    };
+
+    const events = ['mousedown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    resetTimer();
+
+    return () => {
+      clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [user, financeSettings?.inactivityTimeoutMinutes, logout]);
 
   useEffect(() => {
     ensureDefaultSeed()

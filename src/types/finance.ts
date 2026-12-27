@@ -248,6 +248,12 @@ export interface FinanceSettings {
   accountantName?: string;
   accountantEmail?: string;
   accountantWhatsApp?: string;
+  companyName?: string;
+  companyDocument?: string;
+  companyAddress?: string;
+  companyPhone?: string;
+  companyEmail?: string;
+  inactivityTimeoutMinutes?: number;
   slaPolicy?: SlaPolicy;
   updatedAt: string;
 }
