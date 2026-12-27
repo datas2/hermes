@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { Download, FolderTree, Lock, Plus, ShieldAlert, ShieldCheck, Sparkles, Tags, Unlock, Upload } from 'lucide-react';
 import { db, exportBackupJson, importBackupJson } from '../db/database';
+import {
+  decryptBackupText,
+  encryptBackupText,
+  isEncryptedBackupEnvelope
+} from '../lib/backupCrypto';
 import { useFinanceData } from '../db/hooks';
 import { useAuth } from '../contexts/AuthContext';
 import { loadDemoData } from '../lib/demoSeed';
@@ -44,25 +49,38 @@ export function SettingsPage() {
 
   const [newCcName, setNewCcName] = useState('');
   const [newCcCode, setNewCcCode] = useState('');
+  const [backupPassword, setBackupPassword] = useState('');
 
   const handleExport = async () => {
     const json = await exportBackupJson();
-    const blob = new Blob([json], { type: 'application/json' });
+    const payload = backupPassword.trim()
+      ? await encryptBackupText(json, backupPassword.trim())
+      : json;
+    const blob = new Blob([payload], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `hermes-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = backupPassword.trim()
+      ? `hermes-backup-${new Date().toISOString().slice(0, 10)}.enc.json`
+      : `hermes-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setStatusMessage('Backup exportado com sucesso.');
+    setStatusMessage(
+      backupPassword.trim()
+        ? 'Backup criptografado (AES-256-GCM) exportado com sucesso.'
+        : 'Backup exportado com sucesso.'
+    );
   };
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const text = await file.text();
-      const res = await importBackupJson(text);
+      const rawText = await file.text();
+      const plainJson = isEncryptedBackupEnvelope(rawText)
+        ? await decryptBackupText(rawText, backupPassword.trim())
+        : rawText;
+      const res = await importBackupJson(plainJson);
       setStatusMessage(
         `Backup restaurado: ${res.counts.accounts} conta(s), ${res.counts.transactions} lançamento(s), ${res.counts.snapshots} snapshot(s).`
       );
@@ -196,6 +214,14 @@ export function SettingsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="password"
+            value={backupPassword}
+            onChange={(e) => setBackupPassword(e.target.value)}
+            placeholder="Senha opcional (AES-256) p/ exportar/abrir"
+            className="w-72 surface-elevated rounded-xl px-3.5 py-2.5 text-base text-primary-theme"
+          />
+
           <button
             type="button"
             onClick={() => void handleExport()}

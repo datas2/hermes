@@ -6,12 +6,21 @@ import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import { loadConfig } from './config.js';
 import { registerAuthRoutes } from './auth.js';
+import { buildSecurityHeaders } from './security.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 async function start() {
   const config = loadConfig();
-  const app = Fastify({ logger: true });
+  const app = Fastify({ logger: true, trustProxy: true });
+  const secHeaders = buildSecurityHeaders(config.appUrl.startsWith('https://'));
+
+  app.addHook('onSend', async (_req, reply, payload) => {
+    for (const [k, v] of Object.entries(secHeaders)) {
+      reply.header(k, v);
+    }
+    return payload;
+  });
 
   await app.register(cookie);
   registerAuthRoutes(app, config);

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ServerConfig, UserRole } from './config.js';
+import { createRateLimiter } from './security.js';
 
 export interface SessionUser {
   email: string;
@@ -72,6 +73,16 @@ function setSessionCookie(reply: FastifyReply, user: SessionUser, config: Server
 export function registerAuthRoutes(app: FastifyInstance, config: ServerConfig): void {
   const redirectUri = `${config.appUrl}/api/auth/google/callback`;
   const oauthConfigured = Boolean(config.googleClientId && config.googleClientSecret);
+  const authLimiter = createRateLimiter({ maxRequests: 25, windowMs: 60_000 });
+
+  app.addHook('onRequest', async (req, reply) => {
+    if (!req.url.startsWith('/api/auth/')) return;
+    const result = authLimiter.check(req.ip || 'unknown');
+    if (!result.allowed) {
+      reply.header('Retry-After', String(result.retryAfterSeconds));
+      return reply.code(429).send({ error: 'Muitas tentativas. Aguarde alguns segundos.' });
+    }
+  });
 
   app.get('/api/health', async () => ({
     ok: true,

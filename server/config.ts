@@ -38,13 +38,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     ''
   );
 
+  const devDefaultSecret = 'hermes-dev-secret-change-in-production';
+  const sessionSecret = env.SESSION_SECRET || devDefaultSecret;
+  if (nodeEnv === 'production' && (sessionSecret === devDefaultSecret || sessionSecret.length < 32)) {
+    throw new Error(
+      'SESSION_SECRET inseguro ou ausente em produção. Defina uma chave aleatória com pelo menos 32 caracteres.'
+    );
+  }
+
   return {
     port,
     appUrl,
     nodeEnv,
     googleClientId: env.GOOGLE_CLIENT_ID || '',
     googleClientSecret: env.GOOGLE_CLIENT_SECRET || '',
-    sessionSecret: env.SESSION_SECRET || 'hermes-dev-secret-change-in-production',
+    sessionSecret,
     allowedEmails: parseAllowedEmails(env.ALLOWED_EMAILS),
     allowDevLogin: env.ALLOW_DEV_LOGIN === 'true' && nodeEnv !== 'production'
   };
