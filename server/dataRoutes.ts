@@ -40,7 +40,8 @@ export const ALLOWED_TABLES = new Set([
   'salaryAdjustments',
   'fiscalInvoices',
   'accessPolicies',
-  'auditLogs'
+  'auditLogs',
+  'boletos'
 ]);
 
 interface StoredAccessPolicy {

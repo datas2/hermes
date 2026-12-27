@@ -5,6 +5,7 @@ import type {
   AuditLogEntry,
   BalanceSheetSnapshot,
   BankAccount,
+  BoletoRecord,
   BudgetItem,
   CareerTrack,
   CatalogItem,
@@ -79,6 +80,7 @@ export class HermesDB extends Dexie {
   fiscalInvoices!: Table<FiscalInvoice, string>;
   accessPolicies!: Table<AccessPolicy, string>;
   auditLogs!: Table<AuditLogEntry, string>;
+  boletos!: Table<BoletoRecord, string>;
 
   constructor() {
     super('hermes_finance_db');
@@ -476,6 +478,48 @@ export class HermesDB extends Dexie {
       accessPolicies: 'id, subjectType, subjectKey, active, updatedAt',
       auditLogs: 'id, timestamp, actorEmail'
     });
+    this.version(16).stores({
+      accounts: 'id, name, type, active, updatedAt',
+      creditCards: 'id, name, accountId, active, updatedAt',
+      categories: 'id, name, dreGroup, type, active, updatedAt',
+      costCenters: 'id, name, code, active, updatedAt',
+      transactions:
+        'id, type, status, competenceDate, dueDate, settledDate, accountId, destinationAccountId, creditCardId, invoiceMonth, categoryId, costCenterId, partnerId, installmentGroupId, recurrenceGroupId, ofxFitId, ofxImportId, updatedAt',
+      attachments: 'id, transactionId, createdAt',
+      ofxImports: 'id, accountId, createdAt',
+      snapshots: 'id, &month, updatedAt',
+      partners: 'id, name, role, document, active, updatedAt',
+      budgets: 'id, month, categoryId, costCenterId, updatedAt',
+      closedMonths: 'month, closedAt',
+      financeSettings: 'id',
+      ofxRules: 'id, keyword, active, updatedAt',
+      catalogItems: 'id, name, type, active, updatedAt',
+      deals: 'id, stage, partnerId, source, nextFollowUpDate, ownerName, temperature, updatedAt',
+      dealActivities: 'id, dealId, createdAt',
+      messageTemplates: 'id, name, channel',
+      contracts: 'id, partnerId, status, endDate, updatedAt',
+      purchaseOrders: 'id, code, supplierId, status, expectedDeliveryDate, createdAt, updatedAt',
+      workOrders: 'id, code, stage, partnerId, dueDate, updatedAt',
+      employees: 'id, name, employmentType, active, updatedAt',
+      taxObligations: 'id, competenceMonth, dueDate, status, updatedAt',
+      complianceDocs: 'id, category, expiresAt, updatedAt',
+      tickets: 'id, code, partnerId, status, priority, slaDueAt, createdAt, updatedAt',
+      npsSurveys: 'id, partnerId, respondedAt, createdAt',
+      onboardings: 'id, partnerId, status, targetDate, updatedAt',
+      fieldVisits: 'id, partnerId, visitDate, status, updatedAt',
+      knowledgeArticles: 'id, category, title, updatedAt',
+      purchaseRequisitions: 'id, status, neededByDate, createdAt, updatedAt',
+      payrollRuns: 'id, &month, status, updatedAt',
+      leaveRecords: 'id, employeeId, type, status, startDate, updatedAt',
+      careerTracks: 'id, name, updatedAt',
+      oneOnOnes: 'id, employeeId, meetingDate, updatedAt',
+      certifications: 'id, employeeId, expiresAt, updatedAt',
+      salaryAdjustments: 'id, employeeId, effectiveDate, createdAt',
+      fiscalInvoices: 'id, type, direction, competenceMonth, issueDate, status, updatedAt',
+      accessPolicies: 'id, subjectType, subjectKey, active, updatedAt',
+      auditLogs: 'id, timestamp, actorEmail',
+      boletos: 'id, dueDate, status, updatedAt'
+    });
   }
 }
 
@@ -702,7 +746,7 @@ interface SerializedAttachment {
 }
 
 export interface HermesBackupPayload {
-  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16;
   exportedAt: string;
   accounts: BankAccount[];
   creditCards: CreditCard[];
@@ -742,6 +786,7 @@ export interface HermesBackupPayload {
   fiscalInvoices?: FiscalInvoice[];
   accessPolicies?: AccessPolicy[];
   auditLogs?: AuditLogEntry[];
+  boletos?: BoletoRecord[];
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -803,7 +848,8 @@ export async function exportBackupJson(): Promise<string> {
     salaryAdjustments,
     fiscalInvoices,
     accessPolicies,
-    auditLogs
+    auditLogs,
+    boletos
   ] = await Promise.all([
     db.accounts.toArray(),
     db.creditCards.toArray(),
@@ -842,7 +888,8 @@ export async function exportBackupJson(): Promise<string> {
     db.salaryAdjustments.toArray(),
     db.fiscalInvoices.toArray(),
     db.accessPolicies.toArray(),
-    db.auditLogs.toArray()
+    db.auditLogs.toArray(),
+    db.boletos.toArray()
   ]);
 
   const serializedAttachments: SerializedAttachment[] = await Promise.all(
@@ -858,7 +905,7 @@ export async function exportBackupJson(): Promise<string> {
   );
 
   const payload: HermesBackupPayload = {
-    version: 15,
+    version: 16,
     exportedAt: new Date().toISOString(),
     accounts,
     creditCards,
@@ -897,7 +944,8 @@ export async function exportBackupJson(): Promise<string> {
     salaryAdjustments,
     fiscalInvoices,
     accessPolicies,
-    auditLogs
+    auditLogs,
+    boletos
   };
 
   return JSON.stringify(payload, null, 2);
@@ -907,7 +955,7 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
   const parsed = JSON.parse(jsonText) as HermesBackupPayload;
   if (
     !parsed ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(parsed.version) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(parsed.version) ||
     !Array.isArray(parsed.transactions)
   ) {
     throw new Error('Arquivo de backup inválido ou incompatível.');
@@ -963,7 +1011,8 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       db.salaryAdjustments,
       db.fiscalInvoices,
       db.accessPolicies,
-      db.auditLogs
+      db.auditLogs,
+      db.boletos
     ],
     async () => {
       await Promise.all([
@@ -1004,7 +1053,8 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
         db.salaryAdjustments.clear(),
         db.fiscalInvoices.clear(),
         db.accessPolicies.clear(),
-        db.auditLogs.clear()
+        db.auditLogs.clear(),
+        db.boletos.clear()
       ]);
 
       if (parsed.accounts?.length) await db.accounts.bulkPut(parsed.accounts);
@@ -1045,6 +1095,7 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       if (parsed.fiscalInvoices?.length) await db.fiscalInvoices.bulkPut(parsed.fiscalInvoices);
       if (parsed.accessPolicies?.length) await db.accessPolicies.bulkPut(parsed.accessPolicies);
       if (parsed.auditLogs?.length) await db.auditLogs.bulkPut(parsed.auditLogs);
+      if (parsed.boletos?.length) await db.boletos.bulkPut(parsed.boletos);
     }
   );
 

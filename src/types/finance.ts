@@ -815,3 +815,21 @@ export interface KnowledgeArticle {
   createdAt: string;
   updatedAt: string;
 }
+
+export type BoletoStatus = 'pending' | 'approved' | 'paid' | 'suspicious';
+
+export interface BoletoRecord {
+  id: string;
+  digitableLine: string;
+  bankCode: string;
+  bankName: string;
+  issuerName: string;
+  issuerDocument?: string;
+  dueDate: string; // YYYY-MM-DD
+  amountCents: number;
+  status: BoletoStatus;
+  transactionId?: string | null;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}

@@ -83,6 +83,7 @@ export function useFinanceData() {
     [],
     []
   );
+  const boletos = useLiveQuery(() => db.boletos.orderBy('dueDate').toArray(), [], []);
 
   return {
     accounts,
@@ -121,6 +122,7 @@ export function useFinanceData() {
     salaryAdjustments,
     fiscalInvoices,
     accessPolicies,
-    auditLogs
+    auditLogs,
+    boletos
   };
 }

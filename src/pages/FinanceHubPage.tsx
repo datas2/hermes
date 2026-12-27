@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  Barcode,
   FileSpreadsheet,
   Landmark,
   Sliders,
@@ -12,11 +13,13 @@ import { ReconciliationPage } from './ReconciliationPage';
 import { BudgetPage } from './BudgetPage';
 import { SimulatorPage } from './SimulatorPage';
 import { AccountsPage } from './AccountsPage';
+import { BoletosPage } from './BoletosPage';
 
 export type FinanceSubTab =
   | 'transactions'
   | 'cashflow'
   | 'reconciliation'
+  | 'boletos'
   | 'budget'
   | 'simulator'
   | 'accounts';
@@ -29,6 +32,7 @@ const FINANCE_TABS: Array<{
   { id: 'transactions', label: 'Entradas & Saídas', icon: ArrowLeftRight },
   { id: 'cashflow', label: 'Fluxo de Caixa', icon: TrendingUp },
   { id: 'reconciliation', label: 'Conciliação OFX', icon: FileSpreadsheet },
+  { id: 'boletos', label: 'Boletos & DDA', icon: Barcode },
   { id: 'budget', label: 'Orçamento & Aging', icon: Target },
   { id: 'simulator', label: 'Simulador ("E se...")', icon: Sliders },
   { id: 'accounts', label: 'Contas & Cartões', icon: Landmark }
@@ -68,6 +72,7 @@ export function FinanceHubPage({
       {activeSubTab === 'transactions' && <TransactionsPage />}
       {activeSubTab === 'cashflow' && <CashFlowPage />}
       {activeSubTab === 'reconciliation' && <ReconciliationPage />}
+      {activeSubTab === 'boletos' && <BoletosPage />}
       {activeSubTab === 'budget' && <BudgetPage />}
       {activeSubTab === 'simulator' && <SimulatorPage />}
       {activeSubTab === 'accounts' && <AccountsPage />}
