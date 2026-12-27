@@ -9,6 +9,7 @@ import {
   BarChart3,
   CalendarCheck,
   ClipboardList,
+  FileSearch,
   Settings,
   ShoppingCart,
   FolderKanban,
@@ -36,6 +37,7 @@ export type NavTab =
   | 'fiscal'
   | 'metrics'
   | 'registry'
+  | 'audit'
   | 'settings';
 
 interface LayoutProps {
@@ -64,6 +66,7 @@ const NAV_ITEMS: Array<{
   { id: 'fiscal', label: 'Fiscal & Documentos', icon: CalendarCheck, roles: ['admin', 'financeiro'] },
   { id: 'metrics', label: 'Métricas', icon: BarChart3, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh'] },
   { id: 'registry', label: 'Cadastros', icon: FolderKanban, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes'] },
+  { id: 'audit', label: 'Auditoria', icon: FileSearch, roles: ['admin'] },
   { id: 'settings', label: 'Configurações', icon: Settings, roles: ['admin', 'financeiro'] }
 ];
 

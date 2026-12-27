@@ -12,6 +12,7 @@ export type AppModuleId =
   | 'fiscal'
   | 'metrics'
   | 'registry'
+  | 'audit'
   | 'settings';
 
 export type MetricsAreaId =
@@ -40,6 +41,17 @@ export interface AccessPolicy {
   updatedAt: string;
 }
 
+export type AuditCategory =
+  | 'security'
+  | 'finance'
+  | 'commercial'
+  | 'purchasing'
+  | 'people'
+  | 'fiscal'
+  | 'system';
+
+export type AuditSeverity = 'info' | 'warning' | 'critical';
+
 export interface AuditLogEntry {
   id: string;
   timestamp: string;
@@ -47,6 +59,9 @@ export interface AuditLogEntry {
   action: string;
   target: string;
   details: string;
+  category?: AuditCategory;
+  severity?: AuditSeverity;
+  entity?: string;
 }
 
 export interface UserSession {
@@ -237,7 +252,8 @@ export type DocumentTemplateKind =
   | 'proposal'
   | 'purchase_order'
   | 'payslip'
-  | 'accountant_package';
+  | 'accountant_package'
+  | 'audit_report';
 
 export interface DocumentTemplate {
   kind: DocumentTemplateKind;

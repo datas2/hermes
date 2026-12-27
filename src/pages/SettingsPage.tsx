@@ -26,6 +26,7 @@ import {
   encryptBackupText,
   isEncryptedBackupEnvelope
 } from '../lib/backupCrypto';
+import { logAuditEvent, runWithAuditSuppressed } from '../lib/auditLogger';
 import { currentMonthISO, formatDateBR, formatMonthBR, parseBRLInput } from '../lib/format';
 import { Modal } from '../components/Modal';
 import { AdminCockpitPage } from './AdminCockpitPage';
@@ -132,6 +133,13 @@ export function SettingsPage() {
     const nowIso = new Date().toISOString();
     localStorage.setItem('hermes_last_backup_at', nowIso);
     setLastBackupAt(nowIso);
+    logAuditEvent({
+      action: 'EXPORTAR_BACKUP',
+      target: backupPassword.trim() ? 'Backup Criptografado AES-256' : 'Backup JSON',
+      details: 'Exportação completa da base IndexedDB',
+      category: 'security',
+      severity: 'warning'
+    });
     setStatusMessage(
       backupPassword.trim()
         ? 'Backup criptografado (AES-256-GCM) exportado com sucesso.'
@@ -147,7 +155,14 @@ export function SettingsPage() {
       const plainJson = isEncryptedBackupEnvelope(rawText)
         ? await decryptBackupText(rawText, backupPassword.trim())
         : rawText;
-      const res = await importBackupJson(plainJson);
+      const res = await runWithAuditSuppressed(() => importBackupJson(plainJson));
+      logAuditEvent({
+        action: 'RESTAURAR_BACKUP',
+        target: file.name,
+        details: `${res.counts.accounts} conta(s), ${res.counts.transactions} lançamento(s)`,
+        category: 'security',
+        severity: 'critical'
+      });
       setStatusMessage(
         `Backup restaurado: ${res.counts.accounts} conta(s), ${res.counts.transactions} lançamento(s), ${res.counts.snapshots} snapshot(s).`
       );

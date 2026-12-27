@@ -15,7 +15,9 @@ import { PeoplePage } from './pages/PeoplePage';
 import { FiscalPage } from './pages/FiscalPage';
 import { RegistryHubPage, type RegistrySubTab } from './pages/RegistryHubPage';
 import { MetricsHubPage } from './pages/MetricsHubPage';
+import { AuditPage } from './pages/AuditPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { installDexieAuditHooks, setCurrentAuditActor } from './lib/auditLogger';
 
 class AppErrorBoundary extends Component<
   { children: ReactNode },
@@ -91,12 +93,17 @@ function HermesShell() {
   }, [user, financeSettings?.inactivityTimeoutMinutes, logout]);
 
   useEffect(() => {
+    installDexieAuditHooks();
     ensureDefaultSeed()
       .then(() => setSeeded(true))
       .catch((err) => {
         setSeedError(err instanceof Error ? err.message : 'Erro ao inicializar banco local.');
       });
   }, []);
+
+  useEffect(() => {
+    setCurrentAuditActor(user?.email);
+  }, [user?.email]);
 
   useEffect(() => {
     if (!user || effectiveAccess.allowedModules.length === 0) return;
@@ -167,6 +174,7 @@ function HermesShell() {
       {activeTab === 'registry' && (
         <RegistryHubPage activeSubTab={registrySubTab} onChangeSubTab={setRegistrySubTab} />
       )}
+      {activeTab === 'audit' && <AuditPage />}
       {activeTab === 'settings' && <SettingsPage />}
     </Layout>
   );
