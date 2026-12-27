@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { db, ensureDefaultSeed } from './db/database';
+import { hydrateFromPostgres, setDemoStorageMode } from './db/postgresSync';
 import { resolveEffectiveAccess } from './lib/accessControl';
 import { Layout, type NavTab } from './components/Layout';
 import { LoginPage } from './components/LoginPage';
@@ -54,7 +55,7 @@ class AppErrorBoundary extends Component<
 }
 
 function HermesShell() {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, health, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [financeSubTab, setFinanceSubTab] = useState<FinanceSubTab>('transactions');
   const [commercialSubTab, setCommercialSubTab] = useState<CommercialSubTab>('crm');
@@ -103,7 +104,13 @@ function HermesShell() {
 
   useEffect(() => {
     setCurrentAuditActor(user?.email);
-  }, [user?.email]);
+    if (!user) return;
+    if (health?.storageMode === 'postgres') {
+      void hydrateFromPostgres();
+    } else {
+      setDemoStorageMode();
+    }
+  }, [user, health?.storageMode]);
 
   useEffect(() => {
     if (!user || effectiveAccess.allowedModules.length === 0) return;

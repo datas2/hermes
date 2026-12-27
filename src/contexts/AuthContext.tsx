@@ -5,6 +5,7 @@ interface HealthStatus {
   oauthConfigured: boolean;
   allowDevLogin: boolean;
   allowedCount: number;
+  storageMode?: 'demo' | 'postgres';
 }
 
 interface AuthContextValue {

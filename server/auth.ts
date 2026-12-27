@@ -88,7 +88,8 @@ export function registerAuthRoutes(app: FastifyInstance, config: ServerConfig): 
     ok: true,
     oauthConfigured,
     allowDevLogin: config.allowDevLogin,
-    allowedCount: config.allowedEmails.size
+    allowedCount: config.allowedEmails.size,
+    storageMode: config.storageMode
   }));
 
   app.get('/api/auth/me', async (req, reply) => {

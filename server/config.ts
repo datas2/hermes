@@ -1,5 +1,7 @@
 export type UserRole = 'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh';
 
+export type StorageMode = 'demo' | 'postgres';
+
 export interface ServerConfig {
   port: number;
   appUrl: string;
@@ -9,6 +11,8 @@ export interface ServerConfig {
   sessionSecret: string;
   allowedEmails: Map<string, UserRole>;
   allowDevLogin: boolean;
+  databaseUrl: string;
+  storageMode: StorageMode;
 }
 
 const VALID_ROLES = new Set<UserRole>(['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh']);
@@ -46,6 +50,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     );
   }
 
+  const databaseUrl = (env.DATABASE_URL || '').trim();
+  const storageMode: StorageMode = databaseUrl ? 'postgres' : 'demo';
+
   return {
     port,
     appUrl,
@@ -54,6 +61,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     googleClientSecret: env.GOOGLE_CLIENT_SECRET || '',
     sessionSecret,
     allowedEmails: parseAllowedEmails(env.ALLOWED_EMAILS),
-    allowDevLogin: env.ALLOW_DEV_LOGIN === 'true' && nodeEnv !== 'production'
+    allowDevLogin: env.ALLOW_DEV_LOGIN === 'true' && nodeEnv !== 'production',
+    databaseUrl,
+    storageMode
   };
 }

@@ -7,6 +7,8 @@ import fastifyStatic from '@fastify/static';
 import { loadConfig } from './config.js';
 import { registerAuthRoutes } from './auth.js';
 import { buildSecurityHeaders } from './security.js';
+import { createPgEntityStore } from './pgStore.js';
+import { registerDataRoutes } from './dataRoutes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -24,6 +26,18 @@ async function start() {
 
   await app.register(cookie);
   registerAuthRoutes(app, config);
+
+  if (config.storageMode === 'postgres' && config.databaseUrl) {
+    const pgStore = createPgEntityStore(config.databaseUrl);
+    await pgStore.initSchema();
+    registerDataRoutes(app, config, pgStore);
+    app.addHook('onClose', async () => {
+      await pgStore.close();
+    });
+    app.log.info('Hermes rodando em modo PostgreSQL (Single-Tenant)');
+  } else {
+    app.log.info('Hermes rodando em modo Demo (IndexedDB local)');
+  }
 
   const distDir = path.resolve(__dirname, '../dist');
   if (fs.existsSync(distDir)) {
