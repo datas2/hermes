@@ -10,6 +10,7 @@ import {
   CalendarCheck,
   ClipboardList,
   FileSearch,
+  HelpCircle,
   Settings,
   ShoppingCart,
   FolderKanban,
@@ -38,7 +39,8 @@ export type NavTab =
   | 'metrics'
   | 'registry'
   | 'audit'
-  | 'settings';
+  | 'settings'
+  | 'help';
 
 interface LayoutProps {
   activeTab: NavTab;
@@ -67,7 +69,8 @@ const NAV_ITEMS: Array<{
   { id: 'metrics', label: 'Métricas', icon: BarChart3, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh'] },
   { id: 'registry', label: 'Cadastros', icon: FolderKanban, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes'] },
   { id: 'audit', label: 'Auditoria', icon: FileSearch, roles: ['admin'] },
-  { id: 'settings', label: 'Configurações', icon: Settings, roles: ['admin', 'financeiro'] }
+  { id: 'settings', label: 'Configurações', icon: Settings, roles: ['admin', 'financeiro'] },
+  { id: 'help', label: 'Documentação', icon: HelpCircle, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh'] }
 ];
 
 export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {

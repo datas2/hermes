@@ -13,7 +13,8 @@ export type AppModuleId =
   | 'metrics'
   | 'registry'
   | 'audit'
-  | 'settings';
+  | 'settings'
+  | 'help';
 
 export type MetricsAreaId =
   | 'saude'

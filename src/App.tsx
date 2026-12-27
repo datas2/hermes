@@ -17,6 +17,7 @@ import { FiscalPage } from './pages/FiscalPage';
 import { RegistryHubPage, type RegistrySubTab } from './pages/RegistryHubPage';
 import { MetricsHubPage } from './pages/MetricsHubPage';
 import { AuditPage } from './pages/AuditPage';
+import { DocsPage } from './pages/DocsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { installDexieAuditHooks, setCurrentAuditActor } from './lib/auditLogger';
 
@@ -183,6 +184,7 @@ function HermesShell() {
       )}
       {activeTab === 'audit' && <AuditPage />}
       {activeTab === 'settings' && <SettingsPage />}
+      {activeTab === 'help' && <DocsPage onNavigate={handleNavigate} />}
     </Layout>
   );
 }
