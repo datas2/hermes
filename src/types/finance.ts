@@ -540,6 +540,8 @@ export interface Employee {
   employmentType: EmploymentType;
   monthlyCompensationCents: number;
   benefitsCents?: number;
+  transportVoucherCents?: number;
+  dependentsCount?: number;
   costCenterId?: string | null;
   careerTrackId?: string | null;
   careerLevelOrder?: number;
@@ -628,6 +630,11 @@ export interface PayrollEntry {
   commissionsCents: number;
   bonusOrOvertimeCents: number;
   discountsCents: number;
+  employeeInssCents?: number;
+  irrfCents?: number;
+  vtDiscountCents?: number;
+  dependentsCount?: number;
+  transportVoucherCents?: number;
   netPayCents: number;
   fgtsCents: number;
   inssPatronalCents: number;

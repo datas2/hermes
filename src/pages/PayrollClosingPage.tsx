@@ -355,7 +355,8 @@ export function PayrollClosingPage() {
                 <th className="px-4 py-3 font-semibold text-right">Base + Benef.</th>
                 <th className="px-4 py-3 font-semibold text-right">Comissões</th>
                 <th className="px-4 py-3 font-semibold text-right">Bônus / H.E.</th>
-                <th className="px-4 py-3 font-semibold text-right">Descontos</th>
+                <th className="px-4 py-3 font-semibold text-right">INSS / IRRF / VT</th>
+                <th className="px-4 py-3 font-semibold text-right">Outros Desc.</th>
                 <th className="px-4 py-3 font-semibold text-right">Líquido</th>
                 <th className="px-4 py-3 font-semibold text-right">Encargos/Prov.</th>
                 <th className="px-4 py-3 font-semibold text-right">Holerite</th>
@@ -364,7 +365,7 @@ export function PayrollClosingPage() {
             <tbody className="divide-y divide-slate-800/60">
               {summary.entries.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-secondary-theme">
+                  <td colSpan={9} className="px-4 py-10 text-center text-secondary-theme">
                     Nenhum colaborador ativo encontrado para {formatMonthBR(selectedMonth)}.
                   </td>
                 </tr>
@@ -398,6 +399,19 @@ export function PayrollClosingPage() {
                           className="w-24 surface-elevated rounded-lg px-2 py-1 text-right text-primary-theme"
                         />
                       )}
+                    </td>
+                    <td className="px-4 py-3 text-right text-rose-400">
+                      <div>
+                        {formatBRL(
+                          (entry.employeeInssCents || 0) +
+                            (entry.irrfCents || 0) +
+                            (entry.vtDiscountCents || 0)
+                        )}
+                      </div>
+                      <div className="text-secondary-theme">
+                        INSS {formatBRL(entry.employeeInssCents || 0)} · IR{' '}
+                        {formatBRL(entry.irrfCents || 0)}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-right">
                       {isClosed ? (
@@ -476,7 +490,25 @@ export function PayrollClosingPage() {
                 <span>{formatBRL(holeriteEntry.bonusOrOvertimeCents)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-secondary-theme">Descontos / Adiantamentos</span>
+                <span className="text-secondary-theme">INSS Colaborador</span>
+                <span className="text-rose-400">
+                  -{formatBRL(holeriteEntry.employeeInssCents || 0)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-secondary-theme">IRRF (IRPF retido)</span>
+                <span className="text-rose-400">-{formatBRL(holeriteEntry.irrfCents || 0)}</span>
+              </div>
+              {(holeriteEntry.vtDiscountCents || 0) > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-secondary-theme">Vale-Transporte (6%)</span>
+                  <span className="text-rose-400">
+                    -{formatBRL(holeriteEntry.vtDiscountCents || 0)}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span className="text-secondary-theme">Outros Descontos / Adiantamentos</span>
                 <span className="text-rose-400">-{formatBRL(holeriteEntry.discountsCents)}</span>
               </div>
               <div className="border-t border-theme pt-2 flex justify-between text-lg font-bold">
@@ -525,7 +557,12 @@ export function PayrollClosingPage() {
                       ['Benefícios', 'Provento', formatBRL(holeriteEntry.benefitsCents)],
                       ['Comissões', 'Provento', formatBRL(holeriteEntry.commissionsCents)],
                       ['Bônus / Horas Extras', 'Provento', formatBRL(holeriteEntry.bonusOrOvertimeCents)],
-                      ['Descontos / Adiantamentos', 'Desconto', `-${formatBRL(holeriteEntry.discountsCents)}`]
+                      ['INSS Colaborador', 'Desconto Legal', `-${formatBRL(holeriteEntry.employeeInssCents || 0)}`],
+                      ['IRRF (IRPF Retido na Fonte)', 'Desconto Legal', `-${formatBRL(holeriteEntry.irrfCents || 0)}`],
+                      ...(holeriteEntry.vtDiscountCents
+                        ? [['Vale-Transporte (6%)', 'Desconto Legal', `-${formatBRL(holeriteEntry.vtDiscountCents)}`]]
+                        : []),
+                      ['Outros Descontos / Adiantamentos', 'Desconto', `-${formatBRL(holeriteEntry.discountsCents)}`]
                     ],
                     totals: [
                       ...(holeriteEntry.fgtsCents > 0

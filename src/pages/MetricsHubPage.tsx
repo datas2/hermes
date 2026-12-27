@@ -43,7 +43,7 @@ export function MetricsHubPage() {
 
   const tabMeta: Record<MetricsArea, { label: string; icon: typeof BarChart3 }> = {
     saude: { label: 'Saúde 360º', icon: HeartPulse },
-    financeiro: { label: 'Financeiro (Status Invest)', icon: BarChart3 },
+    financeiro: { label: 'Financeiro', icon: BarChart3 },
     comercial: { label: 'Comercial & Unit Economics', icon: LineChart },
     operacoes: { label: 'Operações & CS', icon: HeartHandshake },
     compras: { label: 'Compras & Suprimentos', icon: ShoppingCart },

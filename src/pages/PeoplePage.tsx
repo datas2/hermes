@@ -83,6 +83,8 @@ export function PeoplePage() {
   const [employmentType, setEmploymentType] = useState<EmploymentType>('clt');
   const [compInput, setCompInput] = useState('');
   const [benefitsInput, setBenefitsInput] = useState('0,00');
+  const [vtInput, setVtInput] = useState('0,00');
+  const [dependentsInput, setDependentsInput] = useState('0');
   const [costCenterId, setCostCenterId] = useState('cc-geral');
   const [admissionDate, setAdmissionDate] = useState(today);
   const [rawDocument, setRawDocument] = useState('');
@@ -142,6 +144,8 @@ export function PeoplePage() {
     setEmploymentType('clt');
     setCompInput('');
     setBenefitsInput('0,00');
+    setVtInput('0,00');
+    setDependentsInput('0');
     setCostCenterId(costCenters[0]?.id || 'cc-geral');
     setAdmissionDate(today);
     setRawDocument('');
@@ -159,6 +163,8 @@ export function PeoplePage() {
     setEmploymentType(emp.employmentType);
     setCompInput((emp.monthlyCompensationCents / 100).toFixed(2).replace('.', ','));
     setBenefitsInput(((emp.benefitsCents || 0) / 100).toFixed(2).replace('.', ','));
+    setVtInput(((emp.transportVoucherCents || 0) / 100).toFixed(2).replace('.', ','));
+    setDependentsInput(String(emp.dependentsCount || 0));
     setCostCenterId(emp.costCenterId || 'cc-geral');
     setAdmissionDate(emp.admissionDate);
     setRawDocument('');
@@ -172,6 +178,8 @@ export function PeoplePage() {
     if (!name.trim() || monthlyCompensationCents <= 0) return;
 
     const benefitsCents = parseBRLInput(benefitsInput);
+    const transportVoucherCents = parseBRLInput(vtInput);
+    const dependentsCount = Math.max(0, Math.floor(Number(dependentsInput) || 0));
     const now = new Date().toISOString();
 
     let documentMasked = editingEmp?.documentMasked;
@@ -190,6 +198,8 @@ export function PeoplePage() {
       employmentType,
       monthlyCompensationCents,
       benefitsCents,
+      transportVoucherCents,
+      dependentsCount,
       costCenterId: costCenterId || null,
       admissionDate,
       terminationDate: editingEmp?.terminationDate,
@@ -638,11 +648,37 @@ export function PeoplePage() {
               />
             </div>
             <div>
-              <label className="block text-secondary-theme mb-1">Benefícios VR/VT/Plano (R$)</label>
+              <label className="block text-secondary-theme mb-1">Benefícios VR/Plano (R$)</label>
               <input
                 type="text"
                 value={benefitsInput}
                 onChange={(e) => setBenefitsInput(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-secondary-theme mb-1">
+                Vale-Transporte Recebido (R$) — desc. 6% CLT
+              </label>
+              <input
+                type="text"
+                value={vtInput}
+                onChange={(e) => setVtInput(e.target.value)}
+                placeholder="0,00"
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Dependentes (IRRF)</label>
+              <input
+                type="number"
+                min={0}
+                step={1}
+                value={dependentsInput}
+                onChange={(e) => setDependentsInput(e.target.value)}
                 className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
               />
             </div>
