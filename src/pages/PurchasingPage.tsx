@@ -26,6 +26,7 @@ import {
   generatePayablesFromPurchaseOrder
 } from '../lib/purchasing';
 import { rankQuotes } from '../lib/purchasingPlus';
+import { buildFormattedDocumentHtml, openFormattedPdfWindow } from '../lib/pdfDocument';
 import { addDaysISO, formatBRL, formatDateBR, formatPercent, parseBRLInput, todayISO } from '../lib/format';
 import { Modal } from '../components/Modal';
 import type {
@@ -1090,7 +1091,50 @@ export function PurchasingPage() {
                 </a>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => {
+                    const html = buildFormattedDocumentHtml({
+                      settings: financeSettings,
+                      kind: 'purchase_order',
+                      documentSubtitle: `${pdfPo.code} — ${pdfPo.title}`,
+                      metaPairs: [
+                        { label: 'Fornecedor', value: sup?.name || 'A definir' },
+                        {
+                          label: 'Entrega Prevista',
+                          value: formatDateBR(pdfPo.expectedDeliveryDate)
+                        },
+                        {
+                          label: 'Pagamento',
+                          value:
+                            pdfPo.paymentType === 'installments'
+                              ? `${pdfPo.installmentsCount}x`
+                              : 'À vista'
+                        },
+                        { label: 'Status', value: STATUS_LABELS[pdfPo.status] }
+                      ],
+                      columns: ['Item', 'Qtd', 'Custo Unit.', 'Subtotal'],
+                      rows: pdfPo.items.map((it) => [
+                        it.name,
+                        String(it.quantity),
+                        formatBRL(it.unitCostCents),
+                        formatBRL(it.quantity * it.unitCostCents)
+                      ]),
+                      totals: [
+                        ...(pdfPo.freightCents > 0
+                          ? [{ label: 'Frete', value: formatBRL(pdfPo.freightCents) }]
+                          : []),
+                        ...(pdfPo.discountCents > 0
+                          ? [{ label: 'Desconto', value: `-${formatBRL(pdfPo.discountCents)}` }]
+                          : []),
+                        { label: 'Total do Pedido', value: formatBRL(pdfPo.totalCents), highlight: true }
+                      ],
+                      extraNotes: pdfPo.notes,
+                      vars: {
+                        fornecedor: sup?.name || 'Fornecedor',
+                        codigo: pdfPo.code
+                      }
+                    });
+                    openFormattedPdfWindow(html);
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 text-slate-950 px-4 py-2 font-semibold"
                 >
                   <Printer className="w-4 h-4" />

@@ -3,6 +3,7 @@ import {
   Building2,
   Clock,
   Download,
+  FileText,
   FolderTree,
   Lock,
   Plus,
@@ -25,7 +26,11 @@ import { useAuth } from '../contexts/AuthContext';
 import { loadDemoData } from '../lib/demoSeed';
 import { currentMonthISO, formatDateBR, formatMonthBR, parseBRLInput } from '../lib/format';
 import { AdminCockpitPage } from './AdminCockpitPage';
-import type { DreGroup } from '../types/finance';
+import {
+  DEFAULT_DOCUMENT_TEMPLATES,
+  DOCUMENT_TEMPLATE_LABELS
+} from '../lib/pdfDocument';
+import type { DocumentTemplate, DocumentTemplateKind, DreGroup } from '../types/finance';
 
 const DRE_GROUP_LABELS: Record<DreGroup, string> = {
   receita_bruta: 'Receita Bruta',
@@ -66,6 +71,16 @@ export function SettingsPage() {
   const [companyAddress, setCompanyAddress] = useState(() => financeSettings?.companyAddress || '');
   const [companyPhone, setCompanyPhone] = useState(() => financeSettings?.companyPhone || '');
   const [companyEmail, setCompanyEmail] = useState(() => financeSettings?.companyEmail || '');
+  const [companyLogoDataUrl, setCompanyLogoDataUrl] = useState(
+    () => financeSettings?.companyLogoDataUrl || ''
+  );
+
+  // Modelos de Documentos PDF
+  const [editingTplKind, setEditingTplKind] = useState<DocumentTemplateKind>('proposal');
+  const [tplDraft, setTplDraft] = useState<DocumentTemplate>(
+    () =>
+      financeSettings?.documentTemplates?.proposal || DEFAULT_DOCUMENT_TEMPLATES.proposal
+  );
 
   // Backup reminder & Danger zone
   const [lastBackupAt, setLastBackupAt] = useState(
@@ -220,9 +235,31 @@ export function SettingsPage() {
       companyAddress: companyAddress.trim() || undefined,
       companyPhone: companyPhone.trim() || undefined,
       companyEmail: companyEmail.trim() || undefined,
+      companyLogoDataUrl: companyLogoDataUrl || undefined,
       updatedAt: now
     });
-    setStatusMessage('Dados institucionais da empresa salvos.');
+    setStatusMessage('Dados institucionais e logo da empresa salvos.');
+  };
+
+  const handleSelectTplKind = (kind: DocumentTemplateKind) => {
+    setEditingTplKind(kind);
+    setTplDraft(financeSettings?.documentTemplates?.[kind] || DEFAULT_DOCUMENT_TEMPLATES[kind]);
+  };
+
+  const handleSaveTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const now = new Date().toISOString();
+    await db.financeSettings.put({
+      ...financeSettings,
+      id: 'default',
+      emergencyReserveMonths: financeSettings?.emergencyReserveMonths ?? reserveMonths,
+      documentTemplates: {
+        ...(financeSettings?.documentTemplates || {}),
+        [editingTplKind]: tplDraft
+      },
+      updatedAt: now
+    });
+    setStatusMessage(`Modelo de "${DOCUMENT_TEMPLATE_LABELS[editingTplKind]}" salvo!`);
   };
 
   const handleResetLocalDatabase = async () => {
@@ -672,11 +709,44 @@ export function SettingsPage() {
             placeholder="Endereço completo"
             className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
           />
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="cursor-pointer px-3.5 py-2 rounded-xl surface-elevated text-cyan-400 font-semibold">
+              Upload Logo (PNG/JPG/SVG)
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => setCompanyLogoDataUrl(String(reader.result || ''));
+                  reader.readAsDataURL(file);
+                }}
+              />
+            </label>
+            {companyLogoDataUrl && (
+              <>
+                <img
+                  src={companyLogoDataUrl}
+                  alt="Logo"
+                  className="h-10 max-w-32 object-contain rounded bg-white p-1"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCompanyLogoDataUrl('')}
+                  className="text-rose-400 font-semibold"
+                >
+                  Remover logo
+                </button>
+              </>
+            )}
+          </div>
           <button
             type="submit"
             className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-semibold"
           >
-            Salvar Dados da Empresa
+            Salvar Dados &amp; Logo
           </button>
         </form>
 
@@ -730,6 +800,124 @@ export function SettingsPage() {
           )}
         </div>
       </div>
+
+      {/* Formatos Pré-programáveis de PDF por Setor */}
+      <form onSubmit={(e) => void handleSaveTemplate(e)} className="surface-card rounded-2xl p-5 space-y-4 text-base">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-base font-semibold text-primary-theme flex items-center gap-2">
+            <FileText className="w-4 h-4 text-emerald-400" />
+            Modelos de Documentos PDF por Setor
+          </h3>
+          <div className="flex flex-wrap gap-2">
+            {(Object.keys(DOCUMENT_TEMPLATE_LABELS) as DocumentTemplateKind[]).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => handleSelectTplKind(k)}
+                className={`px-3 py-1.5 rounded-xl font-semibold ${
+                  editingTplKind === k
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'surface-elevated text-secondary-theme'
+                }`}
+              >
+                {DOCUMENT_TEMPLATE_LABELS[k]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <p className="text-secondary-theme">
+          Variáveis disponíveis:{' '}
+          <code className="font-mono">{'{{empresa}}'}</code>,{' '}
+          <code className="font-mono">{'{{cliente}}'}</code>,{' '}
+          <code className="font-mono">{'{{fornecedor}}'}</code>,{' '}
+          <code className="font-mono">{'{{colaborador}}'}</code>,{' '}
+          <code className="font-mono">{'{{codigo}}'}</code>,{' '}
+          <code className="font-mono">{'{{competencia}}'}</code>.
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="sm:col-span-2">
+            <label className="block text-secondary-theme mb-1">Título do Cabeçalho</label>
+            <input
+              type="text"
+              value={tplDraft.headerTitle}
+              onChange={(e) => setTplDraft((p) => ({ ...p, headerTitle: e.target.value }))}
+              className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+          </div>
+          <div>
+            <label className="block text-secondary-theme mb-1">Cor de Destaque</label>
+            <input
+              type="color"
+              value={tplDraft.accentColor}
+              onChange={(e) => setTplDraft((p) => ({ ...p, accentColor: e.target.value }))}
+              className="w-full h-10 surface-elevated rounded-xl p-1"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-secondary-theme mb-1">Texto de Abertura</label>
+          <textarea
+            rows={2}
+            value={tplDraft.introText}
+            onChange={(e) => setTplDraft((p) => ({ ...p, introText: e.target.value }))}
+            className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+          />
+        </div>
+
+        <div>
+          <label className="block text-secondary-theme mb-1">Rodapé / Termos Padrão</label>
+          <textarea
+            rows={2}
+            value={tplDraft.footerNotes}
+            onChange={(e) => setTplDraft((p) => ({ ...p, footerNotes: e.target.value }))}
+            className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-5">
+            <label className="flex items-center gap-2 cursor-pointer text-primary-theme">
+              <input
+                type="checkbox"
+                checked={tplDraft.showLogo}
+                onChange={(e) => setTplDraft((p) => ({ ...p, showLogo: e.target.checked }))}
+                className="w-4 h-4 rounded"
+              />
+              Exibir Logo da Empresa
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer text-primary-theme">
+              <input
+                type="checkbox"
+                checked={tplDraft.showSignatureBlock}
+                onChange={(e) =>
+                  setTplDraft((p) => ({ ...p, showSignatureBlock: e.target.checked }))
+                }
+                className="w-4 h-4 rounded"
+              />
+              Exibir Bloco de Assinaturas
+            </label>
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setTplDraft(DEFAULT_DOCUMENT_TEMPLATES[editingTplKind])}
+              className="px-4 py-2 rounded-xl surface-elevated text-secondary-theme font-semibold"
+            >
+              Restaurar Padrão
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold"
+            >
+              Salvar Modelo
+            </button>
+          </div>
+        </div>
+      </form>
         </>
       )}
     </div>

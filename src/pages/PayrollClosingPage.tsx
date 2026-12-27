@@ -17,6 +17,7 @@ import {
   recalculatePayrollRun,
   resolvePayrollRates
 } from '../lib/peoplePayroll';
+import { buildFormattedDocumentHtml, openFormattedPdfWindow } from '../lib/pdfDocument';
 import {
   currentMonthISO,
   formatBRL,
@@ -509,7 +510,40 @@ export function PayrollClosingPage() {
               </a>
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => {
+                  const html = buildFormattedDocumentHtml({
+                    settings: financeSettings,
+                    kind: 'payslip',
+                    documentSubtitle: `Competência ${formatMonthBR(selectedMonth)}`,
+                    metaPairs: [
+                      { label: 'Colaborador', value: holeriteEntry.employeeName },
+                      { label: 'Vínculo', value: holeriteEntry.employmentType.toUpperCase() }
+                    ],
+                    columns: ['Descrição', 'Referência', 'Valor'],
+                    rows: [
+                      ['Salário / Pró-labore Base', 'Provento', formatBRL(holeriteEntry.baseSalaryCents)],
+                      ['Benefícios', 'Provento', formatBRL(holeriteEntry.benefitsCents)],
+                      ['Comissões', 'Provento', formatBRL(holeriteEntry.commissionsCents)],
+                      ['Bônus / Horas Extras', 'Provento', formatBRL(holeriteEntry.bonusOrOvertimeCents)],
+                      ['Descontos / Adiantamentos', 'Desconto', `-${formatBRL(holeriteEntry.discountsCents)}`]
+                    ],
+                    totals: [
+                      ...(holeriteEntry.fgtsCents > 0
+                        ? [{ label: 'FGTS (Informativo)', value: formatBRL(holeriteEntry.fgtsCents) }]
+                        : []),
+                      {
+                        label: 'Valor Líquido',
+                        value: formatBRL(holeriteEntry.netPayCents),
+                        highlight: true
+                      }
+                    ],
+                    vars: {
+                      colaborador: holeriteEntry.employeeName,
+                      competencia: formatMonthBR(selectedMonth)
+                    }
+                  });
+                  openFormattedPdfWindow(html);
+                }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-semibold"
               >
                 <Printer className="w-4 h-4" />

@@ -233,6 +233,22 @@ export interface SlaPolicy {
 
 export type PayrollTaxRegime = 'simples_anexo_1_3' | 'simples_anexo_4_presumido' | 'custom';
 
+export type DocumentTemplateKind =
+  | 'proposal'
+  | 'purchase_order'
+  | 'payslip'
+  | 'accountant_package';
+
+export interface DocumentTemplate {
+  kind: DocumentTemplateKind;
+  headerTitle: string;
+  accentColor: string;
+  introText: string;
+  footerNotes: string;
+  showLogo: boolean;
+  showSignatureBlock: boolean;
+}
+
 export interface FinanceSettings {
   id: string; // 'default'
   emergencyReserveMonths: number;
@@ -253,6 +269,8 @@ export interface FinanceSettings {
   companyAddress?: string;
   companyPhone?: string;
   companyEmail?: string;
+  companyLogoDataUrl?: string;
+  documentTemplates?: Partial<Record<DocumentTemplateKind, DocumentTemplate>>;
   inactivityTimeoutMinutes?: number;
   slaPolicy?: SlaPolicy;
   updatedAt: string;

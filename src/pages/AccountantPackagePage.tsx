@@ -15,6 +15,7 @@ import {
   buildAccountantPackage,
   buildAccountantShareMessage
 } from '../lib/fiscalEngine';
+import { buildFormattedDocumentHtml, openFormattedPdfWindow } from '../lib/pdfDocument';
 import { currentMonthISO, formatBRL, formatMonthBR } from '../lib/format';
 
 export function AccountantPackagePage() {
@@ -142,7 +143,38 @@ export function AccountantPackagePage() {
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => {
+              const html = buildFormattedDocumentHtml({
+                settings: financeSettings,
+                kind: 'accountant_package',
+                documentSubtitle: `Competência ${formatMonthBR(competenceMonth)}`,
+                metaPairs: [
+                  { label: 'Contador', value: accName || 'Não informado' },
+                  { label: 'Competência', value: formatMonthBR(competenceMonth) }
+                ],
+                columns: ['Indicador / Bloco', 'Quantidade / Detalhe', 'Valor'],
+                rows: [
+                  ['Receita Bruta (DRE)', 'Competência', formatBRL(pkg.receitaBrutaCents)],
+                  ['Receita Líquida (DRE)', 'Competência', formatBRL(pkg.receitaLiquidaCents)],
+                  ['NFs Emitidas', `${pkg.issuedInvoices.length} nota(s)`, formatBRL(pkg.issuedTotalCents)],
+                  ['NFs Recebidas', `${pkg.receivedInvoices.length} nota(s)`, formatBRL(pkg.receivedTotalCents)],
+                  ['Retenções (ISS/IRRF/CSRF)', 'No mês', formatBRL(pkg.totalRetentionsCents)],
+                  ['Folha de Pagamento', 'Fechamento', formatBRL(pkg.payrollCostCents)],
+                  ['Guias Fiscais Pagas', `${pkg.taxesForMonth.length} guia(s)`, formatBRL(pkg.taxesPaidCents)]
+                ],
+                totals: [
+                  {
+                    label: 'Resultado Líquido (DRE)',
+                    value: formatBRL(pkg.resultadoLiquidoCents),
+                    highlight: true
+                  }
+                ],
+                vars: {
+                  competencia: formatMonthBR(competenceMonth)
+                }
+              });
+              openFormattedPdfWindow(html);
+            }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-semibold text-base"
           >
             <Printer className="w-4 h-4" />

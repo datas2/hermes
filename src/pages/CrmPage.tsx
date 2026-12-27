@@ -25,6 +25,10 @@ import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  buildFormattedDocumentHtml,
+  openFormattedPdfWindow
+} from '../lib/pdfDocument';
+import {
   buildWhatsAppProposalUrl,
   computeProposalMargin,
   computeProposalTotals,
@@ -62,8 +66,16 @@ const ACTIVE_STAGES: Array<{ id: DealStage; label: string; color: string }> = [
 
 export function CrmPage() {
   const { user } = useAuth();
-  const { deals, partners, catalogItems, accounts, categories, dealActivities, messageTemplates } =
-    useFinanceData();
+  const {
+    deals,
+    partners,
+    catalogItems,
+    accounts,
+    categories,
+    dealActivities,
+    messageTemplates,
+    financeSettings
+  } = useFinanceData();
   const today = todayISO();
   const [viewMode, setViewMode] = useState<'kanban' | 'won' | 'lost'>('kanban');
   const [searchQuery, setSearchQuery] = useState('');
@@ -1428,7 +1440,66 @@ export function CrmPage() {
                 </a>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => {
+                    const totals = computeProposalTotals(
+                      proposalDeal.items,
+                      proposalDeal.discountCents
+                    );
+                    const html = buildFormattedDocumentHtml({
+                      settings: financeSettings,
+                      kind: 'proposal',
+                      documentSubtitle: proposalDeal.title,
+                      metaPairs: [
+                        { label: 'Cliente', value: p?.name || proposalDeal.contactName || 'Cliente' },
+                        {
+                          label: 'Validade',
+                          value: proposalDeal.validUntil
+                            ? formatDateBR(proposalDeal.validUntil)
+                            : '15 dias'
+                        },
+                        {
+                          label: 'Condição',
+                          value:
+                            proposalDeal.paymentType === 'recurring'
+                              ? `Recorrente (${proposalDeal.recurringMonths}m)`
+                              : proposalDeal.paymentType === 'installments'
+                                ? `${proposalDeal.installmentsCount}x`
+                                : 'À vista'
+                        },
+                        { label: 'Responsável', value: proposalDeal.ownerName || 'Comercial' }
+                      ],
+                      columns: ['Item / Serviço', 'Qtd', 'Unitário', 'Subtotal'],
+                      rows: proposalDeal.items.map((it) => [
+                        it.name,
+                        String(it.quantity),
+                        formatBRL(it.unitPriceCents),
+                        formatBRL(it.quantity * it.unitPriceCents)
+                      ]),
+                      totals: [
+                        ...(proposalDeal.discountCents > 0
+                          ? [{ label: 'Desconto', value: `-${formatBRL(proposalDeal.discountCents)}` }]
+                          : []),
+                        ...(totals.recurringMonthlyCents > 0
+                          ? [
+                              {
+                                label: 'Mensalidade Recorrente',
+                                value: formatBRL(totals.recurringMonthlyCents)
+                              }
+                            ]
+                          : []),
+                        {
+                          label: 'Total da Proposta',
+                          value: formatBRL(totals.grandTotalCents),
+                          highlight: true
+                        }
+                      ],
+                      extraNotes: proposalDeal.notes,
+                      vars: {
+                        cliente: p?.name || proposalDeal.contactName || 'Cliente'
+                      }
+                    });
+                    openFormattedPdfWindow(html);
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 text-slate-950 px-4 py-2 font-semibold"
                 >
                   <Printer className="w-4 h-4" />
