@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   FileText,
-  Link2,
   MessageCircle,
   PackageCheck,
   PackageSearch,
@@ -26,11 +25,11 @@ import {
   computePurchaseOrderTotalCents,
   computeQuoteSaving,
   computeStockAndCostUpdates,
+  computeTotalOrdersSavingsBenchmarkCents,
+  filterIntermediatePurchaseOrders,
   generatePayablesFromPurchaseOrder,
   resolvePoSupplierName
 } from '../lib/purchasing';
-import { rankQuotes } from '../lib/purchasingPlus';
-import { extractMlItemIdFromUrl, type MlListing } from '../lib/mercadoLivre';
 import { buildFormattedDocumentHtml, openFormattedPdfWindow } from '../lib/pdfDocument';
 import { addDaysISO, formatBRL, formatDateBR, formatPercent, parseBRLInput, todayISO } from '../lib/format';
 import { Modal } from '../components/Modal';
@@ -48,7 +47,7 @@ const STATUS_LABELS: Record<PurchaseOrderStatus, string> = {
   pending_approval: 'Aguardando Aprovação',
   approved: 'Aprovado',
   ordered: 'Pedido Enviado',
-  received: 'Recebido',
+  received: 'Baixado',
   cancelled: 'Cancelado'
 };
 
@@ -60,6 +59,7 @@ export function PurchasingPage() {
     partners,
     catalogItems,
     costCenters,
+    employees,
     accounts,
     categories,
     financeSettings
@@ -67,12 +67,21 @@ export function PurchasingPage() {
   const today = todayISO();
   const approvalLimitCents = financeSettings?.purchaseApprovalLimitCents ?? 500_000; // R$ 5.000,00
 
+  const userDefaultCostCenterId = useMemo(() => {
+    const emailLower = user?.email?.trim().toLowerCase();
+    const emp = employees.find(
+      (e) => e.active && emailLower && e.email?.trim().toLowerCase() === emailLower
+    );
+    return emp?.costCenterId || costCenters[0]?.id || 'cc-operacoes';
+  }, [employees, user?.email, costCenters]);
+
   const [statusFilter, setStatusFilter] = useState<'all' | PurchaseOrderStatus>('all');
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // PO Modal
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPoId, setEditingPoId] = useState<string | null>(null);
+  const [poPrefix, setPoPrefix] = useState<'INT' | 'INS' | 'EME'>('INS');
   const [title, setTitle] = useState('');
   const [supplierId, setSupplierId] = useState('');
   const [items, setItems] = useState<PurchaseOrderItem[]>([]);
@@ -90,14 +99,7 @@ export function PurchasingPage() {
   const [customItemName, setCustomItemName] = useState('');
   const [customQty, setCustomQty] = useState(1);
   const [customUnitCost, setCustomUnitCost] = useState('');
-
-  // Quick Quote builder
-  const [quoteSupplierId, setQuoteSupplierId] = useState('');
-  const [quoteSupplierName, setQuoteSupplierName] = useState('');
-  const [quoteTotalInput, setQuoteTotalInput] = useState('');
-  const [quoteFreightInput, setQuoteFreightInput] = useState('0,00');
-  const [quoteDays, setQuoteDays] = useState(7);
-  const [quoteTerms, setQuoteTerms] = useState('30 dias');
+  const [customProductUrl, setCustomProductUrl] = useState('');
 
   // PO PDF Modal
   const [pdfPo, setPdfPo] = useState<PurchaseOrder | null>(null);
@@ -116,10 +118,6 @@ export function PurchasingPage() {
     [workflowPoId, purchaseOrders]
   );
 
-  // Importar link do ML na cotação
-  const [mlQuoteUrl, setMlQuoteUrl] = useState('');
-  const [mlQuoteLoading, setMlQuoteLoading] = useState(false);
-
   // Receipt Evaluation Modal
   const [receivingPo, setReceivingPo] = useState<PurchaseOrder | null>(null);
   const [receiptDeliveryDate, setReceiptDeliveryDate] = useState(today);
@@ -127,13 +125,7 @@ export function PurchasingPage() {
   const [receiptPartial, setReceiptPartial] = useState(false);
   const [receiptNotes, setReceiptNotes] = useState('');
 
-  const rankedQuotes = useMemo(() => rankQuotes(quotes), [quotes]);
-
   const partnerMap = useMemo(() => new Map(partners.map((p) => [p.id, p])), [partners]);
-  const suppliers = useMemo(
-    () => partners.filter((p) => p.role === 'supplier' || p.role === 'both'),
-    [partners]
-  );
 
   const lowStockProducts = useMemo(
     () => catalogItems.filter((i) => i.type === 'product' && i.trackStock && i.stockQty <= i.minStockQty),
@@ -146,14 +138,38 @@ export function PurchasingPage() {
   );
 
   const filtered = useMemo(
-    () => purchaseOrders.filter((p) => statusFilter === 'all' || p.status === statusFilter),
+    () =>
+      statusFilter === 'all'
+        ? filterIntermediatePurchaseOrders(purchaseOrders)
+        : purchaseOrders.filter((p) => p.status === statusFilter),
     [purchaseOrders, statusFilter]
+  );
+
+  const totalBenchmarkSavedCents = useMemo(
+    () => computeTotalOrdersSavingsBenchmarkCents(purchaseOrders),
+    [purchaseOrders]
+  );
+
+  const nextSequentialCode = useMemo(() => {
+    let maxNum = 0;
+    const re = new RegExp(`^${poPrefix}-(\\d+)$`, 'i');
+    for (const o of purchaseOrders) {
+      const m = o.code.match(re);
+      if (m) maxNum = Math.max(maxNum, Number(m[1]) || 0);
+    }
+    return `${poPrefix}-${maxNum + 1}`;
+  }, [poPrefix, purchaseOrders]);
+
+  const anyItemHasLink = useMemo(
+    () => items.some((i) => Boolean(i.productUrl?.trim())),
+    [items]
   );
 
   const openNewPo = (prefillItem?: { catalogItemId: string; name: string; qty: number; unitCostCents: number }) => {
     setEditingPoId(null);
+    setPoPrefix(prefillItem ? 'INS' : 'INS');
     setTitle(prefillItem ? `Reposição: ${prefillItem.name}` : '');
-    setSupplierId(suppliers[0]?.id || '');
+    setSupplierId('');
     setItems(
       prefillItem
         ? [
@@ -173,8 +189,12 @@ export function PurchasingPage() {
     setPaymentType('cash');
     setInstallmentsCount(1);
     setExpectedDeliveryDate(addDaysISO(today, 7));
-    setCostCenterId('cc-operacoes');
+    setCostCenterId(userDefaultCostCenterId);
     setNotes('');
+    setCustomItemName('');
+    setCustomUnitCost('');
+    setCustomProductUrl('');
+    setCustomQty(1);
     setModalOpen(true);
   };
 
@@ -195,6 +215,9 @@ export function PurchasingPage() {
   };
 
   const handleAddItem = () => {
+    const trimmedLink = customProductUrl.trim();
+    const linkPriceCents = trimmedLink ? parseBRLInput(customUnitCost) : 0;
+
     if (selectedCatalogId) {
       const cat = catalogItems.find((c) => c.id === selectedCatalogId);
       if (!cat) return;
@@ -205,121 +228,42 @@ export function PurchasingPage() {
           catalogItemId: cat.id,
           name: cat.name,
           quantity: Math.max(1, customQty),
-          unitCostCents: cat.costCents > 0 ? cat.costCents : cat.priceCents
+          unitCostCents: linkPriceCents > 0 ? linkPriceCents : 0,
+          productUrl: trimmedLink || undefined
         }
       ]);
       setSelectedCatalogId('');
+      setCustomProductUrl('');
+      setCustomUnitCost('');
       setCustomQty(1);
       return;
     }
 
-    const unitCostCents = parseBRLInput(customUnitCost);
-    if (!customItemName.trim() || unitCostCents <= 0) return;
+    if (!customItemName.trim()) return;
     setItems((prev) => [
       ...prev,
       {
         id: crypto.randomUUID(),
         name: customItemName.trim(),
         quantity: Math.max(1, customQty),
-        unitCostCents
+        unitCostCents: linkPriceCents > 0 ? linkPriceCents : 0,
+        productUrl: trimmedLink || undefined
       }
     ]);
     setCustomItemName('');
     setCustomUnitCost('');
+    setCustomProductUrl('');
     setCustomQty(1);
-  };
-
-  const handleAddQuote = () => {
-    const sup = quoteSupplierId ? partnerMap.get(quoteSupplierId) : undefined;
-    const sName = sup?.name || quoteSupplierName.trim();
-    const qTotal = parseBRLInput(quoteTotalInput);
-    const qFreight = parseBRLInput(quoteFreightInput);
-    if (!sName || qTotal <= 0) return;
-
-    setQuotes((prev) => [
-      ...prev,
-      {
-        id: crypto.randomUUID(),
-        supplierId: sup?.id || null,
-        supplierName: sName,
-        totalCents: qTotal,
-        freightCents: qFreight,
-        deliveryDays: Math.max(1, quoteDays),
-        paymentTerms: quoteTerms.trim() || 'À vista',
-        selected: prev.length === 0
-      }
-    ]);
-    setQuoteSupplierId('');
-    setQuoteSupplierName('');
-    setQuoteTotalInput('');
-    setQuoteFreightInput('0,00');
-  };
-
-  const handleImportMlQuote = async () => {
-    const itemId = extractMlItemIdFromUrl(mlQuoteUrl);
-    if (!itemId) {
-      setFeedback('Link inválido. Cole uma URL do Mercado Livre contendo MLB... (ex: MLB123456789).');
-      return;
-    }
-
-    setMlQuoteLoading(true);
-    try {
-      const res = await fetch(`/api/mercadolivre/item/${itemId}`);
-      const data = (await res.json()) as { listing?: MlListing; error?: string };
-      if (!res.ok || !data.listing) {
-        setFeedback(
-          data.error ||
-            'Não foi possível importar o anúncio do Mercado Livre. Preencha os campos da cotação manualmente.'
-        );
-        return;
-      }
-
-      const l = data.listing;
-      setQuotes((prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          supplierId: null,
-          supplierName: `Mercado Livre (${l.sellerName})`,
-          totalCents: l.priceCents,
-          freightCents: 0,
-          deliveryDays: l.estimatedDeliveryDays,
-          paymentTerms: l.freeShipping ? 'Frete Grátis ML' : 'Mercado Livre',
-          selected: prev.length === 0
-        }
-      ]);
-      setMlQuoteUrl('');
-      setFeedback(`Cotação importada do Mercado Livre: ${l.title} (${formatBRL(l.priceCents)}).`);
-    } catch {
-      setFeedback(
-        'Servidor offline ou sem acesso ao Mercado Livre. Preencha a cotação manualmente abaixo.'
-      );
-    } finally {
-      setMlQuoteLoading(false);
-    }
-  };
-
-  const handleSelectWinnerQuote = (quoteId: string) => {
-    setQuotes((prev) =>
-      prev.map((q) => ({ ...q, selected: q.id === quoteId }))
-    );
-    const chosen = quotes.find((q) => q.id === quoteId);
-    if (chosen?.supplierId) {
-      setSupplierId(chosen.supplierId);
-    }
-    if (chosen) {
-      setExpectedDeliveryDate(addDaysISO(today, chosen.deliveryDays));
-      if ((chosen.freightCents || 0) > 0) {
-        setFreightInput(((chosen.freightCents || 0) / 100).toFixed(2).replace('.', ','));
-      }
-    }
   };
 
   const handleSavePo = async (e: React.FormEvent, targetStatus: PurchaseOrderStatus = 'quotation') => {
     e.preventDefault();
-    if (!title.trim()) return;
-    const freightCents = parseBRLInput(freightInput);
-    const discountCents = parseBRLInput(discountInput);
+    if (!title.trim() || items.length === 0) {
+      setFeedback('Informe o motivo do pedido e adicione ao menos um item.');
+      return;
+    }
+    const freightCents = anyItemHasLink ? parseBRLInput(freightInput) : 0;
+    const discountCents = anyItemHasLink ? parseBRLInput(discountInput) : 0;
     const totalCents = computePurchaseOrderTotalCents(items, freightCents, discountCents);
 
     let finalStatus = targetStatus;
@@ -330,7 +274,7 @@ export function PurchasingPage() {
     const now = new Date().toISOString();
     if (editingPoId) {
       await db.purchaseOrders.update(editingPoId, {
-        title: title.trim(),
+        title: title.trim().slice(0, 120),
         supplierId: supplierId || null,
         status: finalStatus,
         items,
@@ -347,29 +291,29 @@ export function PurchasingPage() {
       });
     } else {
       const newId = crypto.randomUUID();
-      const code = `PO-${String(purchaseOrders.length + 1).padStart(3, '0')}`;
+      const code = nextSequentialCode;
       await db.purchaseOrders.put({
         id: newId,
         code,
-        title: title.trim(),
-        supplierId: supplierId || null,
+        title: title.trim().slice(0, 120),
+        supplierId: null,
         status: finalStatus,
         items,
-        quotes,
+        quotes: [],
         freightCents,
         discountCents,
         totalCents,
-        paymentType,
-        installmentsCount,
+        paymentType: anyItemHasLink ? paymentType : 'cash',
+        installmentsCount: anyItemHasLink ? installmentsCount : 1,
         expectedDeliveryDate,
         costCenterId: costCenterId || null,
-        notes: notes.trim() || undefined,
+        notes: title.trim().slice(0, 120),
         createdBy: user?.name || user?.email,
         auditTrail: appendPurchaseAuditEvent(undefined, {
           step: finalStatus,
-          action: 'Pedido Emitido',
+          action: 'Cotação Criada',
           actor: user?.email || user?.name || 'usuário',
-          details: `${items.length} item(ns) · ${formatBRL(totalCents)}`
+          details: `${code} · ${items.length} item(ns)`
         }),
         createdAt: now,
         updatedAt: now
@@ -477,14 +421,9 @@ export function PurchasingPage() {
   return (
     <div className="space-y-6">
       {/* Guia Visual do Fluxo Externo */}
-      <div className="surface-card rounded-2xl p-4 border-emerald-500/30 space-y-2 no-print">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-base font-semibold text-emerald-400">
-            Fluxo de Compra Externa (Fornecedor &amp; Contas a Pagar)
-          </span>
-          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-base font-medium">
-            Alçada sem aprovação Admin: até {formatBRL(approvalLimitCents)}
-          </span>
+      <div className="surface-card rounded-2xl p-4 border-emerald-500/30 space-y-3 no-print">
+        <div className="text-base font-semibold text-emerald-400">
+          Fluxo de Compra Externa (Fornecedor &amp; Contas a Pagar)
         </div>
         <div className="flex flex-wrap items-center gap-2 text-base text-secondary-theme">
           <span className="px-2.5 py-1 rounded-lg surface-elevated text-cyan-400 font-medium">
@@ -500,7 +439,15 @@ export function PurchasingPage() {
           </span>
           <span>&rarr;</span>
           <span className="px-2.5 py-1 rounded-lg surface-elevated text-emerald-400 font-medium">
-            4. Recebido (Estoque + Financeiro)
+            4. Baixado (Estoque + Financeiro + Ordem de Cobrança)
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-theme">
+          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 text-base font-medium">
+            Alçada sem aprovação Admin: até {formatBRL(approvalLimitCents)}
+          </span>
+          <span className="px-3 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 text-base font-bold">
+            Economia acumulada nas cotações: {formatBRL(totalBenchmarkSavedCents)}
           </span>
         </div>
       </div>
@@ -624,14 +571,16 @@ export function PurchasingPage() {
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => openNewPo()}
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5"
-        >
-          <Plus className="w-4 h-4" />
-          Nova Cotação / Pedido
-        </button>
+        {statusFilter === 'all' && (
+          <button
+            type="button"
+            onClick={() => openNewPo()}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5"
+          >
+            <Plus className="w-4 h-4" />
+            Nova Cotação
+          </button>
+        )}
       </div>
 
       {/* Table */}
@@ -801,18 +750,10 @@ export function PurchasingPage() {
                           <button
                             type="button"
                             onClick={() => setPdfPo(po)}
-                            title="Ordem de Compra PDF / WhatsApp"
+                            title="Ordem de Compra / Cobrança PDF"
                             className="p-1.5 rounded-lg text-cyan-400 hover:bg-cyan-500/10"
                           >
                             <FileText className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void db.purchaseOrders.delete(po.id)}
-                            title="Excluir"
-                            className="p-1.5 rounded-lg text-secondary-theme hover:text-rose-400"
-                          >
-                            <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
                       </td>
@@ -825,43 +766,70 @@ export function PurchasingPage() {
         </div>
       </div>
 
-      {/* Create / Edit PO & Quotes Modal */}
+      {/* Create / Edit PO Modal (Enxuto: Nova Cotação) */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editingPoId ? 'Editar Pedido / Cotação' : 'Nova Cotação / Pedido de Compra'}
+        title={editingPoId ? 'Editar Pedido' : 'Nova Cotação'}
         maxWidthClass="max-w-3xl"
       >
         <form onSubmit={(e) => void handleSavePo(e, 'quotation')} className="space-y-4 text-base">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="sm:col-span-2">
-              <label className="block text-secondary-theme mb-1">Título do Pedido</label>
-              <input
-                required
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Ex: Reposição Terminais PDV"
-                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
-              />
+          {/* Linha 1: Código do pedido e Tipo de pedido */}
+          {!editingPoId && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-secondary-theme mb-1">Código do Pedido</label>
+                <div className="w-full surface-elevated rounded-xl px-3 py-2 font-mono font-bold text-cyan-400">
+                  {nextSequentialCode}
+                </div>
+              </div>
+              <div>
+                <label className="block text-secondary-theme mb-1">Tipo de Pedido</label>
+                <select
+                  value={poPrefix}
+                  onChange={(e) => setPoPrefix(e.target.value as 'INT' | 'INS' | 'EME')}
+                  className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                >
+                  <option value="INT">Pedido Interno (INT)</option>
+                  <option value="INS">Insumo (INS)</option>
+                  <option value="EME">Emergencial (EME)</option>
+                </select>
+              </div>
             </div>
+          )}
 
+          {/* Linha 2: Motivo do pedido (120 caracteres) */}
+          <div>
+            <label className="block text-secondary-theme mb-1">
+              Motivo do Pedido (máx. 120 caracteres) *
+            </label>
+            <input
+              required
+              type="text"
+              maxLength={120}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Ex.: Reposição de insumos da operação"
+              className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+          </div>
+
+          {/* Linha 3: Centro de custo e Previsão de entrega */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-secondary-theme mb-1">Fornecedor Escolhido</label>
+              <label className="block text-secondary-theme mb-1">Centro de Custo</label>
               <select
-                value={supplierId}
-                onChange={(e) => setSupplierId(e.target.value)}
+                value={costCenterId}
+                onChange={(e) => setCostCenterId(e.target.value)}
                 className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
               >
-                <option value="">A definir na cotação</option>
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
+                {costCenters.map((cc) => (
+                  <option key={cc.id} value={cc.id}>
+                    {cc.code} — {cc.name}
                   </option>
                 ))}
               </select>
             </div>
-
             <div>
               <label className="block text-secondary-theme mb-1">Previsão de Entrega</label>
               <input
@@ -873,67 +841,93 @@ export function PurchasingPage() {
             </div>
           </div>
 
-          {/* Itens */}
+          {/* Linha 4: Itens do pedido (quantidade, descrição, link, preço) */}
           <div className="surface-elevated rounded-xl p-4 space-y-3">
             <h4 className="font-semibold text-primary-theme">Itens do Pedido</h4>
-            <div className="flex flex-wrap gap-2">
-              <select
-                value={selectedCatalogId}
-                onChange={(e) => setSelectedCatalogId(e.target.value)}
-                className="flex-1 min-w-44 surface-card rounded-xl px-3 py-2 text-primary-theme"
-              >
-                <option value="">Item avulso...</option>
-                {catalogItems.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} (Custo: {formatBRL(c.costCents || c.priceCents)})
-                  </option>
-                ))}
-              </select>
-              {!selectedCatalogId && (
-                <>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div className="sm:col-span-2">
+                <input
+                  type="number"
+                  min={1}
+                  placeholder="Qtd"
+                  value={customQty}
+                  onChange={(e) => setCustomQty(Number(e.target.value) || 1)}
+                  className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+              <div className={customProductUrl.trim() ? 'sm:col-span-4' : 'sm:col-span-6'}>
+                <div className="flex gap-2">
+                  <select
+                    value={selectedCatalogId}
+                    onChange={(e) => setSelectedCatalogId(e.target.value)}
+                    className="w-40 surface-card rounded-xl px-3 py-2 text-primary-theme"
+                  >
+                    <option value="">Avulso...</option>
+                    {catalogItems.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  {!selectedCatalogId && (
+                    <input
+                      type="text"
+                      placeholder="Descrição do item"
+                      value={customItemName}
+                      onChange={(e) => setCustomItemName(e.target.value)}
+                      className="flex-1 min-w-0 surface-card rounded-xl px-3 py-2 text-primary-theme"
+                    />
+                  )}
+                </div>
+              </div>
+              <div className={customProductUrl.trim() ? 'sm:col-span-4' : 'sm:col-span-4'}>
+                <input
+                  type="url"
+                  placeholder="Link do produto (opcional)"
+                  value={customProductUrl}
+                  onChange={(e) => setCustomProductUrl(e.target.value)}
+                  className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+              {customProductUrl.trim() && (
+                <div className="sm:col-span-2">
                   <input
                     type="text"
-                    placeholder="Nome do item"
-                    value={customItemName}
-                    onChange={(e) => setCustomItemName(e.target.value)}
-                    className="flex-1 min-w-36 surface-card rounded-xl px-3 py-2 text-primary-theme"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Custo unit. R$"
+                    placeholder="Preço R$"
                     value={customUnitCost}
                     onChange={(e) => setCustomUnitCost(e.target.value)}
-                    className="w-32 surface-card rounded-xl px-3 py-2 text-primary-theme"
+                    className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
                   />
-                </>
+                </div>
               )}
-              <input
-                type="number"
-                min={1}
-                value={customQty}
-                onChange={(e) => setCustomQty(Number(e.target.value) || 1)}
-                className="w-20 surface-card rounded-xl px-3 py-2 text-primary-theme"
-              />
+            </div>
+
+            {/* Linha n: Adicionar item */}
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={handleAddItem}
-                className="px-3.5 py-2 rounded-xl bg-cyan-500 text-slate-950 font-semibold"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-semibold"
               >
-                + Item
+                <Plus className="w-4 h-4" />
+                Adicionar Item
               </button>
             </div>
 
             {items.map((it) => (
               <div
                 key={it.id}
-                className="flex items-center justify-between gap-2 surface-card rounded-lg px-3 py-2"
+                className="flex flex-wrap items-center justify-between gap-2 surface-card rounded-lg px-3 py-2"
               >
                 <span className="text-primary-theme">
-                  {it.quantity}x {it.name} ({formatBRL(it.unitCostCents)}/un.)
+                  {it.quantity}x {it.name}
+                  {it.productUrl && (
+                    <span className="text-cyan-400 ml-2">({it.productUrl})</span>
+                  )}
                 </span>
                 <div className="flex items-center gap-3">
                   <span className="font-semibold text-emerald-400">
-                    {formatBRL(it.quantity * it.unitCostCents)}
+                    {it.unitCostCents > 0 ? formatBRL(it.quantity * it.unitCostCents) : 'A cotar'}
                   </span>
                   <button
                     type="button"
@@ -947,209 +941,40 @@ export function PurchasingPage() {
             ))}
           </div>
 
-          {/* Mapa Comparativo de Cotações */}
-          <div className="surface-elevated rounded-xl p-4 space-y-3">
-            <h4 className="font-semibold text-primary-theme">
-              Mapa Comparativo de Cotações (calcula Saving)
-            </h4>
-            <div className="flex flex-wrap gap-2">
-              <select
-                value={quoteSupplierId}
-                onChange={(e) => setQuoteSupplierId(e.target.value)}
-                className="flex-1 min-w-36 surface-card rounded-xl px-3 py-2 text-primary-theme"
-              >
-                <option value="">Outro fornecedor...</option>
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-              {!quoteSupplierId && (
+          {/* Frete, Desconto e Pagamento: somente se algum item tiver link */}
+          {anyItemHasLink && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-secondary-theme mb-1">Frete (R$)</label>
                 <input
                   type="text"
-                  placeholder="Nome fornecedor"
-                  value={quoteSupplierName}
-                  onChange={(e) => setQuoteSupplierName(e.target.value)}
-                  className="flex-1 min-w-36 surface-card rounded-xl px-3 py-2 text-primary-theme"
-                />
-              )}
-              <input
-                type="text"
-                placeholder="Total R$"
-                value={quoteTotalInput}
-                onChange={(e) => setQuoteTotalInput(e.target.value)}
-                className="w-28 surface-card rounded-xl px-3 py-2 text-primary-theme"
-              />
-              <input
-                type="text"
-                placeholder="Frete R$"
-                value={quoteFreightInput}
-                onChange={(e) => setQuoteFreightInput(e.target.value)}
-                className="w-24 surface-card rounded-xl px-3 py-2 text-primary-theme"
-              />
-              <input
-                type="number"
-                min={1}
-                placeholder="Dias"
-                value={quoteDays}
-                onChange={(e) => setQuoteDays(Number(e.target.value) || 1)}
-                className="w-20 surface-card rounded-xl px-3 py-2 text-primary-theme"
-              />
-              <input
-                type="text"
-                placeholder="Condição"
-                value={quoteTerms}
-                onChange={(e) => setQuoteTerms(e.target.value)}
-                className="w-28 surface-card rounded-xl px-3 py-2 text-primary-theme"
-              />
-              <button
-                type="button"
-                onClick={handleAddQuote}
-                className="px-3.5 py-2 rounded-xl bg-amber-500 text-slate-950 font-semibold"
-              >
-                + Cotação
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <input
-                type="text"
-                placeholder="Ou cole o link de um anúncio do Mercado Livre (https://produto.mercadolivre.com.br/MLB-...)"
-                value={mlQuoteUrl}
-                onChange={(e) => setMlQuoteUrl(e.target.value)}
-                className="flex-1 min-w-[240px] surface-card rounded-xl px-3 py-2 text-primary-theme"
-              />
-              <button
-                type="button"
-                disabled={mlQuoteLoading}
-                onClick={() => void handleImportMlQuote()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/20 text-amber-300 font-semibold hover:bg-amber-500/30 disabled:opacity-50"
-              >
-                <Link2 className="w-4 h-4" />
-                {mlQuoteLoading ? 'Importando...' : 'Importar Link ML'}
-              </button>
-            </div>
-
-            {rankedQuotes.map(({ quote: q, effectiveTotalCents, costBenefitScore, isCheapest, isFastest, isBestCostBenefit }) => (
-              <div
-                key={q.id}
-                className={`flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 border ${
-                  q.selected
-                    ? 'border-emerald-500/50 bg-emerald-500/10'
-                    : 'surface-card border-transparent'
-                }`}
-              >
-                <div className="space-y-1">
-                  <div>
-                    <strong>{q.supplierName}</strong> • {formatBRL(effectiveTotalCents)}
-                    {(q.freightCents || 0) > 0 && (
-                      <span className="text-secondary-theme"> (frete {formatBRL(q.freightCents || 0)})</span>
-                    )}{' '}
-                    • {q.deliveryDays}d • {q.paymentTerms}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {isCheapest && (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-semibold">
-                        Mais Barato
-                      </span>
-                    )}
-                    {isFastest && (
-                      <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-400 font-semibold">
-                        Mais Rápido
-                      </span>
-                    )}
-                    {isBestCostBenefit && (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 font-semibold">
-                        Melhor Custo-Benefício ({costBenefitScore}/100)
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectWinnerQuote(q.id)}
-                    className={`px-2.5 py-1 rounded-lg font-semibold ${
-                      q.selected
-                        ? 'bg-emerald-500 text-slate-950'
-                        : 'surface-elevated text-cyan-400'
-                    }`}
-                  >
-                    {q.selected ? 'Vencedora' : 'Escolher'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setQuotes((prev) => prev.filter((x) => x.id !== q.id))}
-                    className="text-rose-400"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Frete, Desconto, Pagamento & Centro de Custo */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-secondary-theme mb-1">Frete (R$)</label>
-              <input
-                type="text"
-                value={freightInput}
-                onChange={(e) => setFreightInput(e.target.value)}
-                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
-              />
-            </div>
-            <div>
-              <label className="block text-secondary-theme mb-1">Desconto (R$)</label>
-              <input
-                type="text"
-                value={discountInput}
-                onChange={(e) => setDiscountInput(e.target.value)}
-                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
-              />
-            </div>
-            <div>
-              <label className="block text-secondary-theme mb-1">Pagamento</label>
-              <select
-                value={paymentType}
-                onChange={(e) => setPaymentType(e.target.value as 'cash' | 'installments')}
-                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
-              >
-                <option value="cash">À vista</option>
-                <option value="installments">Parcelado</option>
-              </select>
-            </div>
-            {paymentType === 'installments' ? (
-              <div>
-                <label className="block text-secondary-theme mb-1">Parcelas</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={24}
-                  value={installmentsCount}
-                  onChange={(e) => setInstallmentsCount(Number(e.target.value) || 1)}
+                  value={freightInput}
+                  onChange={(e) => setFreightInput(e.target.value)}
                   className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
                 />
               </div>
-            ) : (
               <div>
-                <label className="block text-secondary-theme mb-1">Centro de Custo</label>
+                <label className="block text-secondary-theme mb-1">Desconto (R$)</label>
+                <input
+                  type="text"
+                  value={discountInput}
+                  onChange={(e) => setDiscountInput(e.target.value)}
+                  className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+              <div>
+                <label className="block text-secondary-theme mb-1">Pagamento</label>
                 <select
-                  value={costCenterId}
-                  onChange={(e) => setCostCenterId(e.target.value)}
+                  value={paymentType}
+                  onChange={(e) => setPaymentType(e.target.value as 'cash' | 'installments')}
                   className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
                 >
-                  {costCenters.map((cc) => (
-                    <option key={cc.id} value={cc.id}>
-                      {cc.code} — {cc.name}
-                    </option>
-                  ))}
+                  <option value="cash">À vista</option>
+                  <option value="installments">Parcelado</option>
                 </select>
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
           <div className="flex flex-wrap justify-end gap-2 pt-2">
             <button
@@ -1161,17 +986,10 @@ export function PurchasingPage() {
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl surface-elevated text-cyan-400 font-semibold"
-            >
-              Salvar Cotação
-            </button>
-            <button
-              type="button"
-              onClick={(e) => void handleSavePo(e, 'ordered')}
               className="px-5 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold inline-flex items-center gap-1.5"
             >
               <CheckCircle2 className="w-4 h-4" />
-              Emitir Pedido
+              Salvar Pedido
             </button>
           </div>
         </form>
@@ -1420,6 +1238,7 @@ export function PurchasingPage() {
         {activeWorkflowPo && (
           <PurchaseOrderWorkflowModal
             po={activeWorkflowPo}
+            pastOrders={purchaseOrders}
             supplierName={resolvePoSupplierName(activeWorkflowPo, partnerMap)}
             originRequisition={
               purchaseRequisitions.find(
@@ -1431,9 +1250,11 @@ export function PurchasingPage() {
             costCenterName={
               costCenters.find((c) => c.id === activeWorkflowPo.costCenterId)?.name || undefined
             }
+            costCenters={costCenters}
             catalogItems={catalogItems}
             accounts={accounts}
             categories={categories}
+            financeSettings={financeSettings}
             userEmail={user?.email || user?.name || 'usuário'}
             canApprove={user?.role === 'admin'}
             onFeedback={(msg) => setFeedback(msg)}

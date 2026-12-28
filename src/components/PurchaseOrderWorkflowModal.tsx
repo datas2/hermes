@@ -1,54 +1,56 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Clock,
   ExternalLink,
+  History,
   PackageCheck,
   PackageSearch,
   Plus,
-  RefreshCw,
+  Printer,
+  Save,
   ShieldCheck,
+  Star,
   Trash2,
   Truck,
   XCircle
 } from 'lucide-react';
 import { db } from '../db/database';
 import { logAuditEvent } from '../lib/auditLogger';
-import {
-  analyzeMlSearchResults,
-  checkOverprice,
-  computeMaxTrackingDeliveryDate,
-  extractMlItemIdFromUrl,
-  type MlListing
-} from '../lib/mercadoLivre';
+import { extractMlItemIdFromUrl, type MlListing } from '../lib/mercadoLivre';
+import { buildFormattedDocumentHtml, openFormattedPdfWindow } from '../lib/pdfDocument';
 import {
   appendPurchaseAuditEvent,
   areAllPurchaseItemsReceived,
-  buildMercadoLivreListUrl,
+  computeOrderSavingsBenchmarkCents,
   computePurchaseOrderTotalCents,
   computeStockAndCostUpdates,
-  countItemsMissingThreeQuotes,
-  generatePayablesFromPurchaseOrder
+  detectStoreFromUrl,
+  findSimilarPreviousItemQuotes,
+  generatePayablesFromPurchaseOrder,
+  validateThreeDistinctPriceLinks
 } from '../lib/purchasing';
-import { formatBRL, formatDateBR, parseBRLInput, todayISO } from '../lib/format';
+import { addDaysISO, formatBRL, formatDateBR, parseBRLInput, todayISO } from '../lib/format';
 import type {
   BankAccount,
   CatalogItem,
   Category,
+  CostCenter,
+  FinanceSettings,
+  MlDeliveryType,
   PurchaseItemProductQuote,
   PurchaseOrder,
   PurchaseOrderItem,
-  PurchaseRequisition,
-  PurchaseTrackingCode
+  PurchaseRequisition
 } from '../types/finance';
 
 const STEPS = [
   { id: 'quotation', label: '1. Em Cotação' },
   { id: 'pending_approval', label: '2. Aguardando Aprovação' },
-  { id: 'ordered', label: '3. Pedido Realizado & Rastreio' },
-  { id: 'received', label: '4. Recebido / Baixado' }
+  { id: 'ordered', label: '3. Pedido Enviado' },
+  { id: 'received', label: '4. Baixado' }
 ] as const;
 
 function getStepIndex(status: PurchaseOrder['status']): number {
@@ -61,411 +63,444 @@ function getStepIndex(status: PurchaseOrder['status']): number {
 
 export function PurchaseOrderWorkflowModal({
   po,
+  pastOrders,
   supplierName,
   originRequisition,
   costCenterName,
+  costCenters,
   catalogItems,
   accounts,
   categories,
+  financeSettings,
   userEmail,
   canApprove,
   onFeedback
 }: {
   po: PurchaseOrder;
+  pastOrders: PurchaseOrder[];
   supplierName: string;
   originRequisition?: PurchaseRequisition | null;
   costCenterName?: string;
+  costCenters: CostCenter[];
   catalogItems: CatalogItem[];
   accounts: BankAccount[];
   categories: Category[];
+  financeSettings?: FinanceSettings;
   userEmail: string;
   canApprove: boolean;
   onFeedback: (msg: string) => void;
 }) {
-  const [loadingItemId, setLoadingItemId] = useState<string | null>(null);
-  const [mlTopSuggestions, setMlTopSuggestions] = useState<Record<string, MlListing[]>>({});
-  const [mlError, setMlError] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Inputs por item para adicionar código + preço
-  const [codeInputs, setCodeInputs] = useState<Record<string, string>>({});
-  const [priceInputs, setPriceInputs] = useState<Record<string, string>>({});
+  // Etapa 1: Cotação (campos do pedido)
+  const [quoteSupplierName, setQuoteSupplierName] = useState(
+    po.supplierName || (supplierName !== 'A definir' ? supplierName : '')
+  );
+  const [quoteDeliveryDays, setQuoteDeliveryDays] = useState(po.deliveryDays || 7);
+  const [quoteOrderFreightInput, setQuoteOrderFreightInput] = useState(
+    (po.freightCents / 100).toFixed(2).replace('.', ',')
+  );
+  const [quoteDiscountInput, setQuoteDiscountInput] = useState(
+    (po.discountCents / 100).toFixed(2).replace('.', ',')
+  );
+  const [quotePaymentType, setQuotePaymentType] = useState<'cash' | 'installments'>(po.paymentType);
+  const [quoteInstallments, setQuoteInstallments] = useState(po.installmentsCount || 1);
+  const [quoteCostCenterId, setQuoteCostCenterId] = useState(
+    po.costCenterId || costCenters[0]?.id || 'cc-operacoes'
+  );
+  const [exceptionReason, setExceptionReason] = useState(po.quotationExceptionReason || '');
+  const [showExceptionBox, setShowExceptionBox] = useState(Boolean(po.quotationExceptionReason));
 
-  // Rastreio
-  const [trackCode, setTrackCode] = useState('');
-  const [trackCarrier, setTrackCarrier] = useState('Mercado Envios');
-  const [trackDate, setTrackDate] = useState(po.expectedDeliveryDate || todayISO());
+  // Inputs por item para adicionar link + preço + frete do item
+  const [linkInputs, setLinkInputs] = useState<Record<string, string>>({});
+  const [linkPriceInputs, setLinkPriceInputs] = useState<Record<string, string>>({});
+  const [itemFreightInputs, setItemFreightInputs] = useState<Record<string, string>>({});
+  const [loadingLinkItemId, setLoadingLinkItemId] = useState<string | null>(null);
 
-  // Cancelamento auditado
+  // Etapa 2: Motivo da escolha por item (120 chars)
+  const [selectionReasons, setSelectionReasons] = useState<Record<string, string>>({});
+
+  // Etapa 3: Rastreio & Previsão por item + Tipo entrega ML
+  const [itemTrackCodes, setItemTrackCodes] = useState<Record<string, string>>({});
+  const [itemTrackDates, setItemTrackDates] = useState<Record<string, string>>({});
+  const [itemMlTypes, setItemMlTypes] = useState<Record<string, MlDeliveryType>>({});
+
+  // Etapa 4: Conferência / Recebimento / Baixa
+  const [draftItems, setDraftItems] = useState<PurchaseOrderItem[]>(po.items);
+  const [invoiceNumber, setInvoiceNumber] = useState(po.invoiceNumber || '');
+  const [adjustPayable, setAdjustPayable] = useState(Boolean(po.payableAdjustment));
+  const [adjustedTotalInput, setAdjustedTotalInput] = useState(
+    ((po.payableAdjustment?.adjustedTotalCents ?? po.totalCents) / 100)
+      .toFixed(2)
+      .replace('.', ',')
+  );
+  const [adjustHow, setAdjustHow] = useState(po.payableAdjustment?.how || 'Abatimento por divergência');
+  const [adjustReason, setAdjustReason] = useState(po.payableAdjustment?.reason || '');
+
+  // Cancelamento auditado (120 chars)
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
-  const currentStepIdx = getStepIndex(po.status);
-  const missingThreeCount = countItemsMissingThreeQuotes(po.items);
-  const trackingCodes = po.trackingCodes || [];
+  useEffect(() => {
+    setDraftItems(po.items);
+    const reasons: Record<string, string> = {};
+    const tCodes: Record<string, string> = {};
+    const tDates: Record<string, string> = {};
+    const mlTypes: Record<string, MlDeliveryType> = {};
+    const iFreights: Record<string, string> = {};
 
-  async function ensureMercadoLivreSupplierId(): Promise<string> {
-    const existing = await db.partners
-      .filter((p) => p.name.trim().toLowerCase() === 'mercado livre')
-      .first();
-    if (existing) return existing.id;
-    const now = new Date().toISOString();
-    const id = crypto.randomUUID();
-    await db.partners.put({
-      id,
-      name: 'Mercado Livre',
-      role: 'supplier',
-      active: true,
-      createdAt: now,
-      updatedAt: now
-    });
-    return id;
-  }
-
-  async function saveUpdatedItems(
-    nextItems: PurchaseOrderItem[],
-    auditAction?: { action: string; details?: string },
-    linkMercadoLivreSupplier = false
-  ) {
-    const nextTotal = computePurchaseOrderTotalCents(
-      nextItems,
-      po.freightCents,
-      po.discountCents
-    );
-    const nextTrail = auditAction
-      ? appendPurchaseAuditEvent(po.auditTrail, {
-          step: po.status,
-          action: auditAction.action,
-          actor: userEmail,
-          details: auditAction.details
-        })
-      : po.auditTrail;
-
-    let supplierIdUpdate: string | undefined;
-    if (linkMercadoLivreSupplier && !po.supplierId) {
-      supplierIdUpdate = await ensureMercadoLivreSupplierId();
+    for (const it of po.items) {
+      reasons[it.id] = it.selectionReason || '';
+      tCodes[it.id] = it.trackingCode || '';
+      tDates[it.id] = it.estimatedDeliveryDate || po.expectedDeliveryDate || todayISO();
+      mlTypes[it.id] = it.mlDeliveryType || 'envios';
+      iFreights[it.id] = ((it.freightCents || 0) / 100).toFixed(2).replace('.', ',');
     }
+    setSelectionReasons(reasons);
+    setItemTrackCodes(tCodes);
+    setItemTrackDates(tDates);
+    setItemMlTypes(mlTypes);
+    setItemFreightInputs(iFreights);
+    setInvoiceNumber(po.invoiceNumber || '');
+  }, [po]);
+
+  const currentStepIdx = getStepIndex(po.status);
+  const orderSavingsCents = useMemo(() => computeOrderSavingsBenchmarkCents(po), [po]);
+  const allDraftReceived = useMemo(() => areAllPurchaseItemsReceived(draftItems), [draftItems]);
+  const hasAnyDivergence = useMemo(
+    () => draftItems.some((i) => Boolean(i.partialOrDivergent)),
+    [draftItems]
+  );
+
+  const previewQuoteTotalCents = useMemo(() => {
+    const itemsWithFreight = po.items.map((it) => ({
+      ...it,
+      freightCents: parseBRLInput(itemFreightInputs[it.id] || '0')
+    }));
+    return computePurchaseOrderTotalCents(
+      itemsWithFreight,
+      parseBRLInput(quoteOrderFreightInput),
+      parseBRLInput(quoteDiscountInput)
+    );
+  }, [po.items, itemFreightInputs, quoteOrderFreightInput, quoteDiscountInput]);
+
+  async function handleAddLinkToItem(
+    item: PurchaseOrderItem,
+    preset?: { url: string; priceCents: number; title?: string }
+  ) {
+    const rawUrl = preset ? preset.url : (linkInputs[item.id] || '').trim();
+    let priceCents = preset ? preset.priceCents : parseBRLInput(linkPriceInputs[item.id] || '');
+    if (!rawUrl) {
+      setErrorMsg('Informe o link do produto (de qualquer site de compras).');
+      return;
+    }
+
+    let finalTitle = preset?.title;
+    const mlId = extractMlItemIdFromUrl(rawUrl);
+    if (!preset && mlId && priceCents <= 0) {
+      setLoadingLinkItemId(item.id);
+      try {
+        const res = await fetch(`/api/mercadolivre/item/${mlId}`);
+        const data = (await res.json()) as { listing?: MlListing };
+        if (res.ok && data.listing) {
+          priceCents = data.listing.priceCents;
+          finalTitle = data.listing.title;
+        }
+      } catch {
+        // segue para exigir preço manual abaixo
+      } finally {
+        setLoadingLinkItemId(null);
+      }
+    }
+
+    if (priceCents <= 0) {
+      setErrorMsg('Informe o preço do produto ao lado do link.');
+      return;
+    }
+
+    const existingQuotes = item.productQuotes || [];
+    if (existingQuotes.some((q) => q.priceCents === priceCents)) {
+      setErrorMsg('Os 3 links do item devem ter preços distintos entre si.');
+      return;
+    }
+
+    const storeName = detectStoreFromUrl(rawUrl);
+    const isMl = storeName === 'Mercado Livre';
+    const newQuote: PurchaseItemProductQuote = {
+      id: crypto.randomUUID(),
+      code: mlId || storeName,
+      storeName,
+      title: finalTitle,
+      url: rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`,
+      priceCents,
+      source: isMl ? 'mercadolivre' : 'web',
+      selected: false
+    };
+
+    const nextItems = po.items.map((it) =>
+      it.id === item.id ? { ...it, productQuotes: [...existingQuotes, newQuote] } : it
+    );
+    const nextTrail = appendPurchaseAuditEvent(po.auditTrail, {
+      step: po.status,
+      action: `Link cotado (${item.name})`,
+      actor: userEmail,
+      details: `${storeName} — ${formatBRL(priceCents)}`
+    });
 
     await db.purchaseOrders.update(po.id, {
       items: nextItems,
-      totalCents: nextTotal,
-      ...(supplierIdUpdate ? { supplierId: supplierIdUpdate } : {}),
-      ...(nextTrail ? { auditTrail: nextTrail } : {}),
+      auditTrail: nextTrail,
       updatedAt: new Date().toISOString()
     });
-  }
 
-  async function handleConsultMercadoLivre(item: PurchaseOrderItem) {
-    setLoadingItemId(item.id);
-    setMlError(null);
-    try {
-      const res = await fetch(`/api/mercadolivre/search?q=${encodeURIComponent(item.name)}`);
-      const data = (await res.json()) as { listings?: MlListing[]; error?: string };
-      if (!res.ok) {
-        setMlError(data.error || `Erro HTTP ${res.status} ao consultar Mercado Livre.`);
-        return;
-      }
-
-      const listings = data.listings || [];
-      const analysis = analyzeMlSearchResults(listings);
-      if (analysis.filteredCount === 0) {
-        setMlError(`Nenhum anúncio encontrado para "${item.name}". Use o link de busca ou adicione manualmente.`);
-        return;
-      }
-
-      setMlTopSuggestions((prev) => ({
-        ...prev,
-        [item.id]: analysis.top3.map((t) => t.listing)
-      }));
-
-      const nextItems = po.items.map((it) =>
-        it.id === item.id
-          ? {
-              ...it,
-              marketStats: {
-                minCents: analysis.minPriceCents,
-                avgCents: analysis.averagePriceCents,
-                maxCents: analysis.maxPriceCents,
-                checkedAt: new Date().toISOString()
-              }
-            }
-          : it
-      );
-      await saveUpdatedItems(nextItems, {
-        action: `Consultou preços ML (${item.name})`,
-        details: `Menor ${formatBRL(analysis.minPriceCents)} · Médio ${formatBRL(analysis.averagePriceCents)} · Maior ${formatBRL(analysis.maxPriceCents)}`
-      });
-      onFeedback(`Preços ML atualizados para "${item.name}".`);
-    } catch {
-      setMlError('Servidor offline ou sem acesso ao Mercado Livre. Adicione os códigos manualmente abaixo.');
-    } finally {
-      setLoadingItemId(null);
-    }
-  }
-
-  async function handleAddProductQuote(item: PurchaseOrderItem, preset?: MlListing) {
-    const rawCode = preset ? preset.id : (codeInputs[item.id] || '').trim();
-    const manualPriceCents = preset ? preset.priceCents : parseBRLInput(priceInputs[item.id] || '');
-    if (!rawCode) {
-      setMlError('Informe o código ou link do produto.');
-      return;
-    }
-
-    let finalCode = rawCode;
-    let finalTitle = preset?.title;
-    let finalUrl = preset?.permalink;
-    let finalPrice = manualPriceCents;
-    let source: 'mercadolivre' | 'manual' = preset ? 'mercadolivre' : 'manual';
-
-    const mlId = extractMlItemIdFromUrl(rawCode);
-    if (!preset && mlId && finalPrice <= 0) {
-      setLoadingItemId(item.id);
-      try {
-        const res = await fetch(`/api/mercadolivre/item/${mlId}`);
-        const data = (await res.json()) as { listing?: MlListing; error?: string };
-        if (res.ok && data.listing) {
-          finalCode = data.listing.id;
-          finalTitle = data.listing.title;
-          finalUrl = data.listing.permalink;
-          finalPrice = data.listing.priceCents;
-          source = 'mercadolivre';
-        } else {
-          setMlError(data.error || 'Não foi possível ler o preço do link ML; informe o preço ao lado.');
-          setLoadingItemId(null);
-          return;
-        }
-      } catch {
-        setMlError('Servidor offline. Informe o código e o preço manualmente ao lado.');
-        setLoadingItemId(null);
-        return;
-      } finally {
-        setLoadingItemId(null);
-      }
-    } else if (!preset && mlId) {
-      finalCode = mlId;
-      finalUrl = `https://produto.mercadolivre.com.br/${mlId}`;
-      source = 'mercadolivre';
-    }
-
-    if (finalPrice <= 0) {
-      setMlError('Informe um preço válido maior que zero para o código cotado.');
-      return;
-    }
-
-    const newQuote: PurchaseItemProductQuote = {
-      id: crypto.randomUUID(),
-      code: finalCode,
-      title: finalTitle,
-      url: finalUrl,
-      priceCents: finalPrice,
-      source,
-      selected: (item.productQuotes?.length || 0) === 0
-    };
-
-    const nextItems = po.items.map((it) => {
-      if (it.id !== item.id) return it;
-      const nextQuotes = [...(it.productQuotes || []), newQuote];
-      return {
-        ...it,
-        productQuotes: nextQuotes,
-        unitCostCents: newQuote.selected ? newQuote.priceCents : it.unitCostCents
-      };
-    });
-
-    await saveUpdatedItems(
-      nextItems,
-      {
-        action: `Adicionou código cotado (${item.name})`,
-        details: `${finalCode} — ${formatBRL(finalPrice)}`
-      },
-      source === 'mercadolivre' && Boolean(newQuote.selected)
-    );
     if (!preset) {
-      setCodeInputs((p) => ({ ...p, [item.id]: '' }));
-      setPriceInputs((p) => ({ ...p, [item.id]: '' }));
+      setLinkInputs((p) => ({ ...p, [item.id]: '' }));
+      setLinkPriceInputs((p) => ({ ...p, [item.id]: '' }));
     }
-    setMlError(null);
+    setErrorMsg(null);
   }
 
-  async function handleSelectProductQuote(itemId: string, quoteId: string) {
-    let isMl = false;
-    const nextItems = po.items.map((it) => {
-      if (it.id !== itemId) return it;
-      const nextQuotes = (it.productQuotes || []).map((q) => ({
-        ...q,
-        selected: q.id === quoteId
-      }));
-      const chosen = nextQuotes.find((q) => q.id === quoteId);
-      if (chosen?.source === 'mercadolivre') isMl = true;
-      return {
-        ...it,
-        productQuotes: nextQuotes,
-        unitCostCents: chosen ? chosen.priceCents : it.unitCostCents
-      };
-    });
-    await saveUpdatedItems(
-      nextItems,
-      { action: 'Selecionou cotação vencedora do item' },
-      isMl
-    );
-  }
-
-  async function handleRemoveProductQuote(itemId: string, quoteId: string) {
+  async function handleRemoveLinkFromItem(itemId: string, quoteId: string) {
     const nextItems = po.items.map((it) =>
       it.id === itemId
         ? { ...it, productQuotes: (it.productQuotes || []).filter((q) => q.id !== quoteId) }
         : it
     );
-    await saveUpdatedItems(nextItems);
+    await db.purchaseOrders.update(po.id, {
+      items: nextItems,
+      updatedAt: new Date().toISOString()
+    });
   }
 
-  async function handleMoveToApproval() {
+  async function handleSaveQuotation(advanceToApproval: boolean) {
+    if (advanceToApproval) {
+      const check = validateThreeDistinctPriceLinks(po.items, exceptionReason);
+      if (!check.ok) {
+        setShowExceptionBox(true);
+        setErrorMsg(
+          `Adicione 3 links com preços distintos para: ${check.itemsMissing.join(', ')} (ou informe uma justificativa de exceção).`
+        );
+        return;
+      }
+    }
+
+    const freightCents = parseBRLInput(quoteOrderFreightInput);
+    const discountCents = parseBRLInput(quoteDiscountInput);
+    const nextItems = po.items.map((it) => ({
+      ...it,
+      freightCents: parseBRLInput(itemFreightInputs[it.id] || '0')
+    }));
+    const totalCents = computePurchaseOrderTotalCents(nextItems, freightCents, discountCents);
     const now = new Date().toISOString();
+    const nextStatus = advanceToApproval ? 'pending_approval' : 'quotation';
+
     const nextTrail = appendPurchaseAuditEvent(po.auditTrail, {
-      step: 'pending_approval',
-      action: 'Enviado para Aprovação',
+      step: nextStatus,
+      action: advanceToApproval ? 'Cotação Salva e Enviada p/ Aprovação' : 'Cotação Salva',
       actor: userEmail,
-      details: `Total cotado: ${formatBRL(po.totalCents)}`
+      details: `Fornecedor: ${quoteSupplierName.trim() || 'A definir'} · Total: ${formatBRL(totalCents)}`
     });
+
     await db.purchaseOrders.update(po.id, {
-      status: 'pending_approval',
-      sentToApprovalBy: userEmail,
-      sentToApprovalAt: now,
+      status: nextStatus,
+      supplierName: quoteSupplierName.trim() || undefined,
+      deliveryDays: Math.max(1, quoteDeliveryDays),
+      expectedDeliveryDate: addDaysISO(todayISO(), Math.max(1, quoteDeliveryDays)),
+      freightCents,
+      discountCents,
+      paymentType: quotePaymentType,
+      installmentsCount: quotePaymentType === 'installments' ? Math.max(1, quoteInstallments) : 1,
+      costCenterId: quoteCostCenterId || null,
+      items: nextItems,
+      totalCents,
+      quotationExceptionReason: exceptionReason.trim() || undefined,
+      ...(advanceToApproval ? { sentToApprovalBy: userEmail, sentToApprovalAt: now } : {}),
       auditTrail: nextTrail,
       updatedAt: now
     });
-    logAuditEvent({
-      category: 'purchasing',
-      action: 'PO_SENT_TO_APPROVAL',
-      target: po.code,
-      details: `${po.title} enviado para aprovação (${formatBRL(po.totalCents)})`,
-      actorEmail: userEmail
-    });
-    onFeedback(`Pedido ${po.code} enviado para Aguardando Aprovação.`);
+
+    setErrorMsg(null);
+    onFeedback(
+      advanceToApproval
+        ? `Pedido ${po.code} enviado para Aguardando Aprovação.`
+        : `Cotação do pedido ${po.code} salva.`
+    );
   }
 
-  async function handleApproveOrder() {
+  // Etapa 2: Selecionar / Deselecionar opção de compra do item
+  async function handleToggleSelectOption(itemId: string, quoteId: string) {
+    const nextItems = po.items.map((it) => {
+      if (it.id !== itemId) return it;
+      const currentSelected = (it.productQuotes || []).find((q) => q.selected);
+      const isDeselecting = currentSelected?.id === quoteId;
+      const nextQuotes = (it.productQuotes || []).map((q) => ({
+        ...q,
+        selected: isDeselecting ? false : q.id === quoteId
+      }));
+      const chosen = nextQuotes.find((q) => q.selected);
+      return {
+        ...it,
+        productQuotes: nextQuotes,
+        unitCostCents: chosen ? chosen.priceCents : it.unitCostCents,
+        selectionReason: (selectionReasons[it.id] || '').slice(0, 120) || it.selectionReason
+      };
+    });
+
+    const totalCents = computePurchaseOrderTotalCents(nextItems, po.freightCents, po.discountCents);
+    await db.purchaseOrders.update(po.id, {
+      items: nextItems,
+      totalCents,
+      updatedAt: new Date().toISOString()
+    });
+  }
+
+  async function handleSendApprovedOrder() {
     if (!canApprove) return;
     const now = new Date().toISOString();
+    const nextItems = po.items.map((it) => ({
+      ...it,
+      selectionReason: (selectionReasons[it.id] || '').trim().slice(0, 120) || undefined
+    }));
     const nextTrail = appendPurchaseAuditEvent(po.auditTrail, {
       step: 'ordered',
-      action: 'Pedido Aprovado e Realizado',
-      actor: userEmail || 'admin',
-      details: `Total aprovado: ${formatBRL(po.totalCents)}`
+      action: 'Aprovado e Pedido Enviado',
+      actor: userEmail,
+      details: `Total: ${formatBRL(po.totalCents)} · Economia benchmark: ${formatBRL(
+        computeOrderSavingsBenchmarkCents({ ...po, items: nextItems })
+      )}`
     });
+
     await db.purchaseOrders.update(po.id, {
       status: 'ordered',
-      approvedBy: userEmail || 'admin',
+      items: nextItems,
+      approvedBy: userEmail,
       approvedAt: now,
       auditTrail: nextTrail,
       updatedAt: now
     });
     logAuditEvent({
       category: 'purchasing',
-      action: 'PO_APPROVED',
+      action: 'PO_APPROVED_AND_SENT',
       target: po.code,
-      details: `${po.title} aprovado por ${userEmail || 'admin'}`,
+      details: `${po.title} aprovado e enviado por ${userEmail}`,
       actorEmail: userEmail
     });
-    onFeedback(`Pedido ${po.code} aprovado e realizado! Adicione os códigos de rastreio se houver.`);
+    onFeedback(`Pedido ${po.code} aprovado e enviado!`);
   }
 
-  async function handleAddTracking(e: React.FormEvent) {
-    e.preventDefault();
-    if (!trackCode.trim() || !trackDate) return;
+  // Etapa 3: Salvar rastreio & previsão por item
+  async function handleSaveTrackingPerItem() {
     const now = new Date().toISOString();
-    const newEntry: PurchaseTrackingCode = {
-      id: crypto.randomUUID(),
-      code: trackCode.trim().toUpperCase(),
-      carrier: trackCarrier.trim() || undefined,
-      estimatedDeliveryDate: trackDate,
-      addedAt: now
-    };
-    const nextTracking = [...trackingCodes, newEntry];
-    const maxDate = computeMaxTrackingDeliveryDate(nextTracking) || po.expectedDeliveryDate;
+    const nextItems = po.items.map((it) => ({
+      ...it,
+      trackingCode: (itemTrackCodes[it.id] || '').trim().toUpperCase() || undefined,
+      estimatedDeliveryDate: itemTrackDates[it.id] || po.expectedDeliveryDate,
+      mlDeliveryType: itemMlTypes[it.id] || undefined
+    }));
+    const dates = nextItems
+      .map((i) => i.estimatedDeliveryDate)
+      .filter((d): d is string => Boolean(d && /^\d{4}-\d{2}-\d{2}$/.test(d)))
+      .sort();
+    const maxDate = dates.length > 0 ? dates[dates.length - 1] : po.expectedDeliveryDate;
+
     const nextTrail = appendPurchaseAuditEvent(po.auditTrail, {
       step: po.status,
-      action: 'Rastreio adicionado',
+      action: 'Rastreios e Previsões Atualizados',
       actor: userEmail,
-      details: `${newEntry.code} (${newEntry.carrier || 'Entrega'}) · Prev: ${formatDateBR(trackDate)}`
+      details: `Maior previsão: ${formatDateBR(maxDate)}`
     });
 
     await db.purchaseOrders.update(po.id, {
-      trackingCodes: nextTracking,
+      items: nextItems,
       expectedDeliveryDate: maxDate,
       auditTrail: nextTrail,
       updatedAt: now
     });
-    setTrackCode('');
-    onFeedback(`Rastreio ${newEntry.code} salvo. Previsão atualizada para ${formatDateBR(maxDate)}.`);
+    onFeedback(`Rastreios salvos. Previsão do pedido atualizada para ${formatDateBR(maxDate)}.`);
   }
 
-  async function handleRemoveTracking(id: string) {
-    const nextTracking = trackingCodes.filter((t) => t.id !== id);
-    const maxDate = computeMaxTrackingDeliveryDate(nextTracking) || po.expectedDeliveryDate;
-    await db.purchaseOrders.update(po.id, {
-      trackingCodes: nextTracking,
-      expectedDeliveryDate: maxDate,
-      updatedAt: new Date().toISOString()
-    });
-  }
-
-  async function handleToggleItemReceived(itemId: string) {
-    const now = new Date().toISOString();
-    const today = todayISO();
-    const nextItems = po.items.map((it) =>
-      it.id === itemId
-        ? { ...it, received: !it.received, receivedAt: !it.received ? today : undefined }
-        : it
-    );
-
-    const toggledItem = nextItems.find((it) => it.id === itemId);
-    const allReceived = areAllPurchaseItemsReceived(nextItems);
-    if (!allReceived) {
-      const nextTrail = appendPurchaseAuditEvent(po.auditTrail, {
-        step: po.status,
-        action: toggledItem?.received ? `Item recebido (${toggledItem.name})` : `Recebimento desmarcado (${toggledItem?.name || ''})`,
-        actor: userEmail
-      });
-      await db.purchaseOrders.update(po.id, {
-        items: nextItems,
-        auditTrail: nextTrail,
-        updatedAt: now
-      });
+  // Etapa 4: Salvar conferência parcial OU Baixar pedido completo
+  async function handleSaveOrSettleReceipt(settleNow: boolean) {
+    if (settleNow && !allDraftReceived) {
+      setErrorMsg('Todos os itens precisam estar marcados como recebidos para baixar o pedido.');
       return;
     }
 
-    const finalTrail = appendPurchaseAuditEvent(po.auditTrail, {
-      step: 'received',
-      action: 'Pedido Recebido e Baixado',
-      actor: userEmail,
-      details: `Todos os ${nextItems.length} item(ns) recebidos; estoque e financeiro atualizados.`
-    });
+    const now = new Date().toISOString();
+    const today = todayISO();
 
-    // Todos os itens recebidos -> baixa automática do pedido + estoque + financeiro
+    const finalPayableAdjustment =
+      adjustPayable && hasAnyDivergence
+        ? {
+            adjustedTotalCents: Math.max(0, parseBRLInput(adjustedTotalInput)),
+            who: userEmail,
+            how: adjustHow.trim() || 'Ajuste por divergência',
+            reason: adjustReason.trim().slice(0, 120) || 'Divergência no recebimento',
+            adjustedAt: now
+          }
+        : po.payableAdjustment;
+
+    if (!settleNow) {
+      const nextTrail = appendPurchaseAuditEvent(po.auditTrail, {
+        step: po.status,
+        action: 'Conferência Parcial Salva',
+        actor: userEmail,
+        details: `${draftItems.filter((i) => i.received).length}/${draftItems.length} item(ns) conferido(s)`
+      });
+      await db.purchaseOrders.update(po.id, {
+        items: draftItems,
+        invoiceNumber: invoiceNumber.trim() || undefined,
+        payableAdjustment: finalPayableAdjustment,
+        auditTrail: nextTrail,
+        updatedAt: now
+      });
+      onFeedback(`Conferência parcial salva no pedido ${po.code}.`);
+      return;
+    }
+
+    // Baixa final -> estoque + Contas a Pagar
+    const effectiveTotal = finalPayableAdjustment
+      ? finalPayableAdjustment.adjustedTotalCents
+      : po.totalCents;
     const defaultAccountId = accounts.find((a) => a.active)?.id || accounts[0]?.id || 'acc-principal';
-    const updatedPo: PurchaseOrder = {
+    const settledPo: PurchaseOrder = {
       ...po,
-      items: nextItems,
+      items: draftItems,
+      totalCents: effectiveTotal,
       status: 'received',
       actualDeliveryDate: today,
-      receivedAt: now
+      receivedAt: now,
+      settledAt: now,
+      settledBy: userEmail
     };
-    const stockUpdates = computeStockAndCostUpdates(updatedPo, catalogItems);
+    const stockUpdates = computeStockAndCostUpdates(settledPo, catalogItems);
     const generatedTxs = !po.convertedToFinanceAt
       ? generatePayablesFromPurchaseOrder({
-          po: updatedPo,
+          po: settledPo,
           accountId: defaultAccountId,
           categories,
           receivedDate: today
         })
       : [];
 
+    const finalTrail = appendPurchaseAuditEvent(po.auditTrail, {
+      step: 'received',
+      action: 'Pedido Baixado (Recebido & Conferido)',
+      actor: userEmail,
+      details: `NF-e: ${invoiceNumber.trim() || '—'} · Valor final: ${formatBRL(effectiveTotal)}`
+    });
+
     await db.transaction('rw', [db.purchaseOrders, db.catalogItems, db.transactions], async () => {
       await db.purchaseOrders.update(po.id, {
-        items: nextItems,
+        items: draftItems,
         status: 'received',
+        invoiceNumber: invoiceNumber.trim() || undefined,
+        payableAdjustment: finalPayableAdjustment,
+        totalCents: effectiveTotal,
         actualDeliveryDate: today,
         receivedAt: now,
+        settledAt: now,
+        settledBy: userEmail,
         convertedToFinanceAt: po.convertedToFinanceAt || now,
         auditTrail: finalTrail,
         updatedAt: now
@@ -482,26 +517,25 @@ export function PurchaseOrderWorkflowModal({
       }
     });
 
-    onFeedback(
-      `Todos os itens recebidos! Pedido ${po.code} baixado, estoque atualizado e Contas a Pagar gerado.`
-    );
+    onFeedback(`Pedido ${po.code} baixado com sucesso! Ordem de Cobrança liberada.`);
   }
 
   async function handleConfirmCancel(e: React.FormEvent) {
     e.preventDefault();
     if (!cancelReason.trim()) return;
     const now = new Date().toISOString();
+    const reason120 = cancelReason.trim().slice(0, 120);
     const nextTrail = appendPurchaseAuditEvent(po.auditTrail, {
       step: 'cancelled',
       action: 'Pedido Cancelado',
-      actor: userEmail || 'usuário',
-      details: cancelReason.trim()
+      actor: userEmail,
+      details: reason120
     });
     await db.purchaseOrders.update(po.id, {
       status: 'cancelled',
-      cancelledBy: userEmail || 'usuário',
+      cancelledBy: userEmail,
       cancelledAt: now,
-      cancellationReason: cancelReason.trim(),
+      cancellationReason: reason120,
       auditTrail: nextTrail,
       updatedAt: now
     });
@@ -510,12 +544,123 @@ export function PurchaseOrderWorkflowModal({
       severity: 'warning',
       action: 'PO_CANCELLED',
       target: po.code,
-      details: `Motivo: ${cancelReason.trim()}`,
+      details: `Motivo: ${reason120}`,
       actorEmail: userEmail
     });
     setCancelOpen(false);
     setCancelReason('');
-    onFeedback(`Pedido ${po.code} cancelado por ${userEmail || 'usuário'}.`);
+    onFeedback(`Pedido ${po.code} cancelado por ${userEmail}.`);
+  }
+
+  function handlePrintApprovedOrderPdf() {
+    const html = buildFormattedDocumentHtml({
+      settings: financeSettings,
+      kind: 'purchase_order',
+      documentSubtitle: `Ordem de Compra — ${po.code} · Aprovada por ${po.approvedBy || 'Admin'} em ${formatDateBR(po.approvedAt)}`,
+      metaPairs: [
+        { label: 'Pedido', value: `${po.code} — ${po.title}` },
+        { label: 'Fornecedor', value: supplierName },
+        { label: 'Centro de Custo', value: costCenterName || '—' },
+        { label: 'Solicitante / Emissor', value: originRequisition?.requester || po.createdBy || '—' },
+        { label: 'Aprovado por', value: `${po.approvedBy || '—'} (${formatDateBR(po.approvedAt)})` },
+        { label: 'Previsão de Entrega', value: formatDateBR(po.expectedDeliveryDate) },
+        {
+          label: 'Pagamento',
+          value: po.paymentType === 'installments' ? `${po.installmentsCount}x parcelado` : 'À vista'
+        }
+      ],
+      columns: ['Item', 'Qtd', 'Unitário', 'Subtotal', 'Motivo da Escolha'],
+      rows: po.items.map((it) => [
+        it.name,
+        String(it.quantity),
+        formatBRL(it.unitCostCents),
+        formatBRL(it.quantity * it.unitCostCents),
+        it.selectionReason || '—'
+      ]),
+      totals: [
+        { label: 'Frete + Desconto', value: `${formatBRL(po.freightCents)} / -${formatBRL(po.discountCents)}` },
+        { label: 'Total Aprovado', value: formatBRL(po.totalCents), highlight: true }
+      ]
+    });
+    openFormattedPdfWindow(html);
+  }
+
+  function handlePrintBillingOrder() {
+    const sortedTrail = [...(po.auditTrail || [])].sort((a, b) =>
+      a.timestamp.localeCompare(b.timestamp)
+    );
+    const isCancelled = po.status === 'cancelled';
+
+    const itemRows = po.items.map((it) => [
+      `[Item] ${it.name} (${it.quantity}x)`,
+      formatBRL(it.unitCostCents),
+      it.trackingCode || '—',
+      `${it.selectionReason ? `Escolha: ${it.selectionReason}. ` : ''}${
+        it.received
+          ? `Recebido ${formatDateBR(it.actualDeliveryDate)} (${it.qualityRating || 5}★)${
+              it.partialOrDivergent ? ' [Divergente]' : ''
+            }`
+          : isCancelled
+            ? 'Cancelado'
+            : 'Pendente'
+      }${it.receiptNotes ? ` · Obs: ${it.receiptNotes}` : ''}`
+    ]);
+
+    const trailRows = sortedTrail.map((ev, idx) => [
+      `[${idx + 1}] ${formatDateBR(ev.timestamp)}`,
+      ev.actor,
+      ev.action,
+      ev.details || '—'
+    ]);
+
+    const html = buildFormattedDocumentHtml({
+      settings: financeSettings,
+      kind: 'purchase_order',
+      documentSubtitle: isCancelled
+        ? `Dossiê de Cancelamento — ${po.code} · Cancelado por ${po.cancelledBy || '—'} em ${formatDateBR(po.cancelledAt)}`
+        : `Ordem de Cobrança & Dossiê Completo — ${po.code} · Baixado em ${formatDateBR(po.settledAt || po.actualDeliveryDate)}`,
+      metaPairs: [
+        { label: 'Pedido', value: `${po.code} — ${po.title}` },
+        { label: 'Status Final', value: isCancelled ? 'CANCELADO' : 'BAIXADO / RECEBIDO' },
+        { label: 'Fornecedor', value: supplierName },
+        { label: 'NF-e / Cupom', value: po.invoiceNumber || 'Não informada' },
+        { label: 'Centro de Custo', value: costCenterName || '—' },
+        { label: 'Solicitante / Emissor', value: originRequisition?.requester || po.createdBy || '—' },
+        ...(isCancelled
+          ? [
+              {
+                label: 'Cancelamento',
+                value: `${po.cancelledBy || '—'} em ${formatDateBR(po.cancelledAt)} — Motivo: ${po.cancellationReason || '—'}`
+              }
+            ]
+          : [
+              { label: 'Aprovado por', value: `${po.approvedBy || '—'} (${formatDateBR(po.approvedAt)})` },
+              { label: 'Baixado por', value: `${po.settledBy || userEmail} (${formatDateBR(po.settledAt)})` }
+            ])
+      ],
+      columns: ['Data / Item', 'Valor / Autor', 'Rastreio / Ação', 'Detalhes, Motivos & Conferência'],
+      rows: [...itemRows, ...trailRows],
+      totals: [
+        { label: 'Frete + Desconto', value: `${formatBRL(po.freightCents)} / -${formatBRL(po.discountCents)}` },
+        ...(po.quotationExceptionReason
+          ? [{ label: 'Exceção de Cotação', value: po.quotationExceptionReason }]
+          : []),
+        ...(po.payableAdjustment
+          ? [
+              {
+                label: `Ajuste (${po.payableAdjustment.who})`,
+                value: `${po.payableAdjustment.how}: ${po.payableAdjustment.reason}`
+              }
+            ]
+          : []),
+        {
+          label: isCancelled ? 'Valor Previsto (Cancelado)' : 'Total Autorizado para Cobrança',
+          value: formatBRL(po.totalCents),
+          highlight: true
+        }
+      ]
+    });
+    openFormattedPdfWindow(html);
   }
 
   return (
@@ -542,7 +687,7 @@ export function PurchaseOrderWorkflowModal({
         })}
       </div>
 
-      {/* Detalhes Gerais do Pedido (visível em qualquer fase) */}
+      {/* Detalhes Gerais do Pedido */}
       <div className="surface-elevated rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 border border-theme">
         <div>
           <div className="text-secondary-theme">Fornecedor</div>
@@ -553,114 +698,185 @@ export function PurchaseOrderWorkflowModal({
           <div className="font-bold text-emerald-400">{formatBRL(po.totalCents)}</div>
         </div>
         <div>
-          <div className="text-secondary-theme">Pagamento</div>
+          <div className="text-secondary-theme">Pagamento / Economia</div>
           <div className="font-semibold text-primary-theme">
-            {po.paymentType === 'installments'
-              ? `${po.installmentsCount}x parcelado`
-              : 'À vista'}
+            {po.paymentType === 'installments' ? `${po.installmentsCount}x` : 'À vista'}
+            {orderSavingsCents > 0 && (
+              <span className="text-emerald-400 ml-2">(-{formatBRL(orderSavingsCents)})</span>
+            )}
           </div>
         </div>
         <div>
           <div className="text-secondary-theme">Previsão de Entrega</div>
-          <div className="font-semibold text-cyan-400">
-            {formatDateBR(po.expectedDeliveryDate)}
-          </div>
+          <div className="font-semibold text-cyan-400">{formatDateBR(po.expectedDeliveryDate)}</div>
         </div>
       </div>
 
-      {/* Informações da Requisição Interna de Origem (quando convertido de REQ) */}
+      {/* Origem: Requisição Interna */}
       {originRequisition && (
         <div className="surface-elevated rounded-2xl p-4 space-y-2 border border-cyan-500/30 bg-cyan-500/5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-bold text-cyan-400">
               Origem: Requisição Interna {originRequisition.code}
             </span>
-            <span
-              className={`px-2.5 py-0.5 rounded-full font-semibold ${
-                originRequisition.urgency === 'high'
-                  ? 'bg-rose-500/20 text-rose-400'
-                  : originRequisition.urgency === 'medium'
-                    ? 'bg-amber-500/20 text-amber-400'
-                    : 'bg-slate-500/20 text-slate-300'
-              }`}
-            >
-              Urgência:{' '}
-              {originRequisition.urgency === 'high'
-                ? 'Alta'
-                : originRequisition.urgency === 'medium'
-                  ? 'Média'
-                  : 'Baixa'}
+            <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-semibold">
+              Solicitante: {originRequisition.requester}
             </span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-base">
-            <div>
-              <span className="text-secondary-theme">Solicitante: </span>
-              <strong className="text-primary-theme">{originRequisition.requester}</strong>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
               <span className="text-secondary-theme">Qtd. Solicitada: </span>
-              <strong className="text-primary-theme">{originRequisition.quantity}</strong>
+              <strong>{originRequisition.quantity}</strong>
             </div>
             <div>
               <span className="text-secondary-theme">Necessário até: </span>
-              <strong className="text-primary-theme">
-                {formatDateBR(originRequisition.neededByDate)}
-              </strong>
+              <strong>{formatDateBR(originRequisition.neededByDate)}</strong>
             </div>
             <div>
               <span className="text-secondary-theme">Centro de Custo: </span>
-              <strong className="text-primary-theme">{costCenterName || '—'}</strong>
+              <strong>{costCenterName || '—'}</strong>
             </div>
           </div>
           {originRequisition.justification && (
             <p className="text-secondary-theme">
-              <strong className="text-primary-theme">Justificativa:</strong>{' '}
+              <strong className="text-primary-theme">Motivo:</strong>{' '}
               {originRequisition.justification}
             </p>
           )}
         </div>
       )}
 
-      {/* Banner Cancelamento Auditado */}
+      {/* Cancelamento Auditado */}
       {po.status === 'cancelled' && (
-        <div className="rounded-2xl p-4 border border-rose-500/40 bg-rose-500/10 space-y-1">
-          <div className="font-bold text-rose-400 flex items-center gap-2">
-            <XCircle className="w-5 h-5" />
-            Pedido Cancelado
+        <div className="rounded-2xl p-4 border border-rose-500/40 bg-rose-500/10 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="font-bold text-rose-400 flex items-center gap-2">
+              <XCircle className="w-5 h-5" />
+              Pedido Cancelado
+            </div>
+            <p className="text-primary-theme">
+              <strong>Quem cancelou:</strong> {po.cancelledBy || '—'} · <strong>Quando:</strong>{' '}
+              {po.cancelledAt ? formatDateBR(po.cancelledAt) : '—'}
+            </p>
+            <p className="text-secondary-theme">
+              <strong>Motivo:</strong> {po.cancellationReason || 'Não informado'}
+            </p>
           </div>
-          <p className="text-primary-theme">
-            <strong>Quem cancelou:</strong> {po.cancelledBy || 'Não registrado'} ·{' '}
-            <strong>Quando:</strong> {po.cancelledAt ? formatDateBR(po.cancelledAt) : '—'}
-          </p>
-          <p className="text-secondary-theme">
-            <strong>Motivo:</strong> {po.cancellationReason || 'Não informado'}
-          </p>
+          <button
+            type="button"
+            onClick={handlePrintBillingOrder}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-500/20 text-rose-300 font-bold hover:bg-rose-500/30"
+          >
+            <Printer className="w-4 h-4" />
+            Imprimir Dossiê (PDF)
+          </button>
         </div>
       )}
 
-      {mlError && (
+      {errorMsg && (
         <div className="rounded-xl p-3 border border-amber-500/30 bg-amber-500/10 text-amber-300 flex items-center gap-2">
           <AlertTriangle className="w-5 h-5 shrink-0" />
-          <span>{mlError}</span>
+          <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* Etapa 1: Em Cotação */}
+      {/* ETAPA 1: EM COTAÇÃO */}
       {po.status === 'quotation' && (
         <div className="space-y-4">
-          {missingThreeCount > 0 && (
-            <div className="rounded-xl p-3 border border-amber-500/30 bg-amber-500/10 text-amber-300 flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 shrink-0" />
-              <span>
-                Alerta: {missingThreeCount} item(ns) ainda têm menos de 3 códigos de produto
-                cotados.
-              </span>
+          <div className="surface-elevated rounded-2xl p-4 space-y-3">
+            <h4 className="font-bold text-primary-theme">Dados da Cotação do Pedido</h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-secondary-theme mb-1">Nome do Fornecedor</label>
+                <input
+                  type="text"
+                  value={quoteSupplierName}
+                  onChange={(e) => setQuoteSupplierName(e.target.value)}
+                  placeholder="Ex.: Mercado Livre, Amazon, Distribuidora..."
+                  className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+              <div>
+                <label className="block text-secondary-theme mb-1">Tempo de Entrega (dias)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={quoteDeliveryDays}
+                  onChange={(e) => setQuoteDeliveryDays(Number(e.target.value) || 1)}
+                  className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+              <div>
+                <label className="block text-secondary-theme mb-1">Centro de Custo</label>
+                <select
+                  value={quoteCostCenterId}
+                  onChange={(e) => setQuoteCostCenterId(e.target.value)}
+                  className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                >
+                  {costCenters.map((cc) => (
+                    <option key={cc.id} value={cc.id}>
+                      {cc.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-          )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-secondary-theme mb-1">Frete Total (R$)</label>
+                <input
+                  type="text"
+                  value={quoteOrderFreightInput}
+                  onChange={(e) => setQuoteOrderFreightInput(e.target.value)}
+                  className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+              <div>
+                <label className="block text-secondary-theme mb-1">Desconto (R$)</label>
+                <input
+                  type="text"
+                  value={quoteDiscountInput}
+                  onChange={(e) => setQuoteDiscountInput(e.target.value)}
+                  className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+              <div>
+                <label className="block text-secondary-theme mb-1">Pagamento</label>
+                <select
+                  value={quotePaymentType}
+                  onChange={(e) => setQuotePaymentType(e.target.value as 'cash' | 'installments')}
+                  className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                >
+                  <option value="cash">À vista</option>
+                  <option value="installments">Parcelado</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-secondary-theme mb-1">Total Estimado</label>
+                <div className="surface-card rounded-xl px-3 py-2 font-bold text-emerald-400">
+                  {formatBRL(previewQuoteTotalCents)}
+                </div>
+              </div>
+            </div>
+            {quotePaymentType === 'installments' && (
+              <div className="w-40">
+                <label className="block text-secondary-theme mb-1">Parcelas</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={24}
+                  value={quoteInstallments}
+                  onChange={(e) => setQuoteInstallments(Number(e.target.value) || 1)}
+                  className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+            )}
+          </div>
 
           {po.items.map((item) => {
             const quotes = item.productQuotes || [];
-            const suggestions = mlTopSuggestions[item.id] || [];
+            const similarHistory = findSimilarPreviousItemQuotes(item.name, pastOrders, po.id);
             return (
               <div key={item.id} className="surface-elevated rounded-2xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -669,82 +885,71 @@ export function PurchaseOrderWorkflowModal({
                       {item.name} ({item.quantity}x)
                     </h4>
                     <p className="text-secondary-theme">
-                      Preço selecionado: <strong>{formatBRL(item.unitCostCents)}/un.</strong> ·
-                      Subtotal: {formatBRL(item.unitCostCents * item.quantity)}
+                      Custo atual: {formatBRL(item.unitCostCents)}/un.
+                      {item.productUrl && (
+                        <a
+                          href={item.productUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="ml-2 text-cyan-400 underline"
+                        >
+                          Link sugerido
+                        </a>
+                      )}
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a
-                      href={buildMercadoLivreListUrl(item.name)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl surface-card text-cyan-400 font-semibold"
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                      Buscar no ML
-                    </a>
-                    <button
-                      type="button"
-                      disabled={loadingItemId === item.id}
-                      onClick={() => void handleConsultMercadoLivre(item)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-semibold disabled:opacity-50"
-                    >
-                      <RefreshCw
-                        className={`w-4 h-4 ${loadingItemId === item.id ? 'animate-spin' : ''}`}
-                      />
-                      Consultar Preços ML
-                    </button>
+                  <div className="flex items-center gap-2">
+                    <label className="text-secondary-theme">Frete item (R$):</label>
+                    <input
+                      type="text"
+                      value={itemFreightInputs[item.id] || '0,00'}
+                      onChange={(e) =>
+                        setItemFreightInputs((p) => ({ ...p, [item.id]: e.target.value }))
+                      }
+                      className="w-24 surface-card rounded-lg px-2 py-1 text-primary-theme text-right"
+                    />
                   </div>
                 </div>
 
-                {item.marketStats && (
-                  <div className="grid grid-cols-3 gap-2 surface-card rounded-xl p-3 text-center">
-                    <div>
-                      <div className="text-secondary-theme">Mais Baixo</div>
-                      <div className="font-bold text-emerald-400">
-                        {formatBRL(item.marketStats.minCents)}
-                      </div>
+                {/* Sugestões de compras anteriores parecidas */}
+                {similarHistory.length > 0 && (
+                  <div className="surface-card rounded-xl p-3 space-y-1.5 border border-cyan-500/30">
+                    <div className="text-cyan-400 font-semibold flex items-center gap-1.5">
+                      <History className="w-4 h-4" />
+                      Itens parecidos comprados anteriormente:
                     </div>
-                    <div>
-                      <div className="text-secondary-theme">Preço Médio</div>
-                      <div className="font-bold text-amber-400">
-                        {formatBRL(item.marketStats.avgCents)}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-secondary-theme">Mais Alto</div>
-                      <div className="font-bold text-rose-400">
-                        {formatBRL(item.marketStats.maxCents)}
-                      </div>
+                    <div className="flex flex-wrap gap-2">
+                      {similarHistory.map((h, idx) => (
+                        <button
+                          key={`${h.poCode}-${idx}`}
+                          type="button"
+                          onClick={() =>
+                            h.url &&
+                            void handleAddLinkToItem(item, {
+                              url: h.url,
+                              priceCents: h.priceCents,
+                              title: `${h.itemName} (${h.poCode})`
+                            })
+                          }
+                          className="px-3 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 font-semibold hover:bg-cyan-500/25"
+                        >
+                          {h.poCode}: {h.itemName} — {formatBRL(h.priceCents)}
+                          {h.url ? ' (+ Usar link)' : ''}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 )}
 
-                {suggestions.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {suggestions.map((sug) => (
-                      <button
-                        key={sug.id}
-                        type="button"
-                        onClick={() => void handleAddProductQuote(item, sug)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 font-semibold"
-                      >
-                        <Plus className="w-4 h-4" />
-                        {sug.id} ({formatBRL(sug.priceCents)})
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {/* Lista de códigos cotados + preço ao lado */}
+                {/* 3 links de qualquer site com preços distintos */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-secondary-theme">
-                      Códigos / Links Cotados ({quotes.length}/3 recomendados)
+                      Links Cotados ({quotes.length}/3 obrigatórios com preços distintos)
                     </span>
                     {quotes.length < 3 && (
                       <span className="text-amber-400 font-semibold">
-                        Falta(m) {3 - quotes.length} código(s)
+                        Faltam {3 - quotes.length} link(s)
                       </span>
                     )}
                   </div>
@@ -752,44 +957,29 @@ export function PurchaseOrderWorkflowModal({
                   {quotes.map((q) => (
                     <div
                       key={q.id}
-                      className={`surface-card rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 border ${
-                        q.selected ? 'border-emerald-500/50 bg-emerald-500/10' : 'border-transparent'
-                      }`}
+                      className="surface-card rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2"
                     >
                       <div className="min-w-0 flex-1">
-                        <span className="font-mono font-bold text-primary-theme">{q.code}</span>
-                        {q.title && (
-                          <span className="text-secondary-theme ml-2">{q.title}</span>
-                        )}
+                        <span className="px-2 py-0.5 rounded-full bg-slate-700/50 text-cyan-300 font-semibold mr-2">
+                          {q.storeName || q.code}
+                        </span>
                         {q.url && (
                           <a
                             href={q.url}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-cyan-400 ml-2 underline"
+                            className="inline-flex items-center gap-1 text-cyan-400 underline break-all"
                           >
-                            Abrir <ExternalLink className="w-3.5 h-3.5" />
+                            {q.title || q.url} <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                           </a>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-3 shrink-0">
                         <strong className="text-emerald-400">{formatBRL(q.priceCents)}</strong>
                         <button
                           type="button"
-                          onClick={() => void handleSelectProductQuote(item.id, q.id)}
-                          className={`px-2.5 py-1 rounded-lg font-semibold ${
-                            q.selected
-                              ? 'bg-emerald-500 text-slate-950'
-                              : 'surface-elevated text-secondary-theme'
-                          }`}
-                        >
-                          {q.selected ? 'Selecionado' : 'Usar'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleRemoveProductQuote(item.id, q.id)}
+                          onClick={() => void handleRemoveLinkFromItem(item.id, q.id)}
                           className="p-1 text-secondary-theme hover:text-rose-400"
-                          aria-label="Remover código"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -797,33 +987,33 @@ export function PurchaseOrderWorkflowModal({
                     </div>
                   ))}
 
-                  {/* Adicionar código + preço ao lado */}
                   <div className="flex flex-wrap gap-2">
                     <input
-                      type="text"
-                      placeholder="Código MLB ou link do Mercado Livre / fornecedor"
-                      value={codeInputs[item.id] || ''}
+                      type="url"
+                      placeholder="Link do produto (qualquer site: ML, Amazon, Kabum...)"
+                      value={linkInputs[item.id] || ''}
                       onChange={(e) =>
-                        setCodeInputs((p) => ({ ...p, [item.id]: e.target.value }))
+                        setLinkInputs((p) => ({ ...p, [item.id]: e.target.value }))
                       }
-                      className="flex-1 min-w-[200px] surface-card rounded-xl px-3 py-2 text-primary-theme"
+                      className="flex-1 min-w-[220px] surface-card rounded-xl px-3 py-2 text-primary-theme"
                     />
                     <input
                       type="text"
-                      placeholder="Preço R$ (opcional p/ link ML)"
-                      value={priceInputs[item.id] || ''}
+                      placeholder="Preço (R$)"
+                      value={linkPriceInputs[item.id] || ''}
                       onChange={(e) =>
-                        setPriceInputs((p) => ({ ...p, [item.id]: e.target.value }))
+                        setLinkPriceInputs((p) => ({ ...p, [item.id]: e.target.value }))
                       }
-                      className="w-44 surface-card rounded-xl px-3 py-2 text-primary-theme"
+                      className="w-32 surface-card rounded-xl px-3 py-2 text-primary-theme"
                     />
                     <button
                       type="button"
-                      onClick={() => void handleAddProductQuote(item)}
+                      disabled={loadingLinkItemId === item.id}
+                      onClick={() => void handleAddLinkToItem(item)}
                       className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-cyan-500 text-slate-950 font-semibold"
                     >
                       <Plus className="w-4 h-4" />
-                      Adicionar Código
+                      Adicionar Link
                     </button>
                   </div>
                 </div>
@@ -831,10 +1021,34 @@ export function PurchaseOrderWorkflowModal({
             );
           })}
 
-          <div className="flex justify-end pt-2">
+          {showExceptionBox && (
+            <div className="surface-elevated rounded-xl p-3 border border-amber-500/40">
+              <label className="block text-amber-300 font-semibold mb-1">
+                Justificativa de exceção (caso não haja 3 links distintos)
+              </label>
+              <input
+                type="text"
+                maxLength={120}
+                value={exceptionReason}
+                onChange={(e) => setExceptionReason(e.target.value)}
+                placeholder="Ex.: Fornecedor exclusivo / item sob encomenda"
+                className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => void handleMoveToApproval()}
+              onClick={() => void handleSaveQuotation(false)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl surface-elevated text-cyan-400 font-semibold"
+            >
+              <Save className="w-4 h-4" />
+              Salvar Cotação
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSaveQuotation(true)}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold"
             >
               Enviar para Aprovação
@@ -844,48 +1058,97 @@ export function PurchaseOrderWorkflowModal({
         </div>
       )}
 
-      {/* Etapa 2: Aguardando Aprovação */}
+      {/* ETAPA 2: AGUARDANDO APROVAÇÃO */}
       {po.status === 'pending_approval' && (
         <div className="space-y-4">
-          <div className="surface-elevated rounded-2xl p-4 space-y-3">
+          <div className="surface-elevated rounded-2xl p-4 space-y-4">
             <h4 className="font-bold text-primary-theme flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-cyan-400" />
-              Revisão para Aprovação — Total: {formatBRL(po.totalCents)}
+              Aprovação — Escolha 1 opção por item (ao selecionar, as outras ficam bloqueadas)
             </h4>
+
             {po.items.map((item) => {
-              const over = item.marketStats
-                ? checkOverprice(item.unitCostCents, item.marketStats.avgCents, 15)
-                : null;
+              const quotes = item.productQuotes || [];
+              const selectedQuote = quotes.find((q) => q.selected);
               return (
-                <div key={item.id} className="surface-card rounded-xl p-3 space-y-1">
+                <div key={item.id} className="surface-card rounded-xl p-3 space-y-2.5">
                   <div className="flex flex-wrap justify-between gap-2">
                     <strong>
                       {item.name} ({item.quantity}x)
                     </strong>
                     <span>
-                      Unitário: <strong>{formatBRL(item.unitCostCents)}</strong>
+                      Subtotal:{' '}
+                      <strong className="text-emerald-400">
+                        {formatBRL(item.unitCostCents * item.quantity)}
+                      </strong>
                     </span>
                   </div>
-                  {item.marketStats && (
-                    <div className="text-secondary-theme flex flex-wrap gap-3">
-                      <span>Mais Baixo: {formatBRL(item.marketStats.minCents)}</span>
-                      <span>Médio ML: {formatBRL(item.marketStats.avgCents)}</span>
-                      <span>Mais Alto: {formatBRL(item.marketStats.maxCents)}</span>
-                      {over?.isOverpriced && (
-                        <span className="text-rose-400 font-semibold">
-                          Sobrepreço: +{over.diffPercent}%
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  {(item.productQuotes || []).length > 0 && (
-                    <div className="text-secondary-theme">
-                      Códigos cotados:{' '}
-                      {(item.productQuotes || [])
-                        .map((q) => `${q.code} (${formatBRL(q.priceCents)})`)
-                        .join(' · ')}
-                    </div>
-                  )}
+
+                  <div className="space-y-1.5">
+                    {quotes.map((q) => {
+                      const lockedByOther = Boolean(selectedQuote && selectedQuote.id !== q.id);
+                      return (
+                        <div
+                          key={q.id}
+                          className={`rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 border ${
+                            q.selected
+                              ? 'border-emerald-500 bg-emerald-500/10'
+                              : lockedByOther
+                                ? 'opacity-45 border-theme'
+                                : 'surface-elevated border-theme'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="font-semibold text-cyan-300 mr-2">
+                              {q.storeName || q.code}
+                            </span>
+                            {q.url && (
+                              <a
+                                href={q.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-cyan-400 underline break-all"
+                              >
+                                {q.title || q.url}
+                              </a>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-3 shrink-0">
+                            <strong className="text-emerald-400">{formatBRL(q.priceCents)}</strong>
+                            <button
+                              type="button"
+                              disabled={!canApprove || lockedByOther}
+                              onClick={() => void handleToggleSelectOption(item.id, q.id)}
+                              className={`px-3 py-1 rounded-lg font-semibold disabled:cursor-not-allowed ${
+                                q.selected
+                                  ? 'bg-emerald-500 text-slate-950'
+                                  : 'surface-card text-secondary-theme hover:text-primary-theme'
+                              }`}
+                            >
+                              {q.selected ? 'Selecionada (Deselecionar)' : 'Selecionar'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div>
+                    <label className="block text-secondary-theme mb-1">
+                      Motivo da escolha do item (opcional, máx. 120 caracteres)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      disabled={!canApprove}
+                      value={selectionReasons[item.id] || ''}
+                      onChange={(e) =>
+                        setSelectionReasons((p) => ({ ...p, [item.id]: e.target.value }))
+                      }
+                      placeholder="Ex.: Melhor prazo de entrega e frete grátis"
+                      className="w-full surface-elevated rounded-lg px-3 py-1.5 text-primary-theme"
+                    />
+                  </div>
                 </div>
               );
             })}
@@ -895,195 +1158,335 @@ export function PurchaseOrderWorkflowModal({
             {canApprove ? (
               <button
                 type="button"
-                onClick={() => void handleApproveOrder()}
+                onClick={() => void handleSendApprovedOrder()}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold"
               >
                 <CheckCircle2 className="w-5 h-5" />
-                Aprovar &amp; Realizar Pedido
+                Enviar Pedido
               </button>
             ) : (
               <span className="text-amber-400 font-semibold">
-                Aguardando usuário com permissão de aprovação.
+                Aguardando aprovação de um administrador.
               </span>
             )}
           </div>
         </div>
       )}
 
-      {/* Etapa 3: Pedido Realizado (Rastreio + Recebimento por item) */}
+      {/* ETAPA 3: PEDIDO ENVIADO (RASTREIO POR ITEM + CONFERÊNCIA/RECEBIMENTO) */}
       {(po.status === 'ordered' || po.status === 'approved') && (
         <div className="space-y-4">
-          {/* Rastreios */}
+          <div className="surface-elevated rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 border border-cyan-500/30">
+            <div>
+              <div className="font-bold text-cyan-400">
+                Ordem de Compra Aprovada — Pronta para Impressão
+              </div>
+              <div className="text-secondary-theme">
+                Aprovada por {po.approvedBy || 'Admin'} em {formatDateBR(po.approvedAt)}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handlePrintApprovedOrderPdf}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-bold"
+            >
+              <Printer className="w-4 h-4" />
+              Imprimir Ordem de Compra (PDF)
+            </button>
+          </div>
+          {/* Rastreios e Previsão por Item */}
           <div className="surface-elevated rounded-2xl p-4 space-y-3">
-            <div className="flex flex-wrap justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-primary-theme flex items-center gap-2">
                 <Truck className="w-5 h-5 text-cyan-400" />
-                Códigos de Rastreio (se existir)
+                Rastreio &amp; Previsão por Produto
               </span>
-              <span className="text-cyan-400 font-semibold">
-                Previsão (maior data): {formatDateBR(po.expectedDeliveryDate)}
-              </span>
+              {orderSavingsCents > 0 && (
+                <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-400 font-semibold">
+                  Economizado nesta compra: {formatBRL(orderSavingsCents)}
+                </span>
+              )}
             </div>
 
-            <form onSubmit={(e) => void handleAddTracking(e)} className="flex flex-wrap gap-2">
-              <input
-                type="text"
-                required
-                placeholder="Código de rastreio"
-                value={trackCode}
-                onChange={(e) => setTrackCode(e.target.value)}
-                className="flex-1 min-w-[180px] surface-card rounded-xl px-3 py-2 text-primary-theme"
-              />
-              <input
-                type="text"
-                placeholder="Transportadora"
-                value={trackCarrier}
-                onChange={(e) => setTrackCarrier(e.target.value)}
-                className="w-40 surface-card rounded-xl px-3 py-2 text-primary-theme"
-              />
-              <input
-                type="date"
-                required
-                value={trackDate}
-                onChange={(e) => setTrackDate(e.target.value)}
-                className="surface-card rounded-xl px-3 py-2 text-primary-theme"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-semibold"
-              >
-                + Rastreio
-              </button>
-            </form>
+            {po.items.map((item) => {
+              const isMl =
+                (item.productQuotes || []).some((q) => q.selected && q.source === 'mercadolivre') ||
+                supplierName === 'Mercado Livre';
+              return (
+                <div key={item.id} className="surface-card rounded-xl p-3 space-y-2">
+                  <div className="font-semibold text-primary-theme">
+                    {item.name} ({item.quantity}x)
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      type="text"
+                      placeholder="Código de rastreio do produto"
+                      value={itemTrackCodes[item.id] || ''}
+                      onChange={(e) =>
+                        setItemTrackCodes((p) => ({ ...p, [item.id]: e.target.value }))
+                      }
+                      className="flex-1 min-w-[180px] surface-elevated rounded-lg px-3 py-1.5 text-primary-theme"
+                    />
+                    <input
+                      type="date"
+                      value={itemTrackDates[item.id] || po.expectedDeliveryDate}
+                      onChange={(e) =>
+                        setItemTrackDates((p) => ({ ...p, [item.id]: e.target.value }))
+                      }
+                      className="surface-elevated rounded-lg px-3 py-1.5 text-primary-theme"
+                    />
+                    {isMl && (
+                      <select
+                        value={itemMlTypes[item.id] || 'envios'}
+                        onChange={(e) =>
+                          setItemMlTypes((p) => ({
+                            ...p,
+                            [item.id]: e.target.value as MlDeliveryType
+                          }))
+                        }
+                        className="surface-elevated rounded-lg px-3 py-1.5 text-primary-theme"
+                      >
+                        <option value="full">ML Full</option>
+                        <option value="flex">ML Flex</option>
+                        <option value="envios">ML Envios / Correios</option>
+                        <option value="retira">Retira</option>
+                      </select>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
 
-            {trackingCodes.map((t) => (
-              <div
-                key={t.id}
-                className="surface-card rounded-xl px-3 py-2 flex items-center justify-between"
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => void handleSaveTrackingPerItem()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-semibold"
               >
-                <span>
-                  <strong className="font-mono">{t.code}</strong> ({t.carrier || 'Entrega'}) ·
-                  Prev: {formatDateBR(t.estimatedDeliveryDate)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handleRemoveTracking(t.id)}
-                  className="text-secondary-theme hover:text-rose-400"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
+                <Save className="w-4 h-4" />
+                Salvar Rastreios
+              </button>
+            </div>
           </div>
 
-          {/* Recebimento Item a Item */}
+          {/* Conferência / Recebimento por Item -> Baixa */}
           <div className="surface-elevated rounded-2xl p-4 space-y-3">
             <h4 className="font-bold text-primary-theme flex items-center gap-2">
               <PackageCheck className="w-5 h-5 text-emerald-400" />
-              Recebimento dos Itens (baixa automática ao receber todos)
+              Recebimento &amp; Conferência por Item
             </h4>
-            {po.items.map((item) => (
-              <div
-                key={item.id}
-                className="surface-card rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3"
-              >
-                <div>
-                  <span className="font-semibold text-primary-theme">
-                    {item.name} ({item.quantity}x)
-                  </span>
-                  <span className="text-secondary-theme ml-2">
-                    {formatBRL(item.unitCostCents * item.quantity)}
-                  </span>
+
+            {draftItems.map((item) => (
+              <div key={item.id} className="surface-card rounded-xl p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 font-bold text-primary-theme cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(item.received)}
+                      onChange={(e) =>
+                        setDraftItems((prev) =>
+                          prev.map((d) =>
+                            d.id === item.id
+                              ? {
+                                  ...d,
+                                  received: e.target.checked,
+                                  actualDeliveryDate:
+                                    d.actualDeliveryDate || (e.target.checked ? todayISO() : undefined)
+                                }
+                              : d
+                          )
+                        )
+                      }
+                      className="w-4 h-4"
+                    />
+                    {item.name} ({item.quantity}x) — {item.received ? 'Recebido' : 'Pendente'}
+                  </label>
+
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() =>
+                          setDraftItems((prev) =>
+                            prev.map((d) => (d.id === item.id ? { ...d, qualityRating: star } : d))
+                          )
+                        }
+                        className={
+                          (item.qualityRating || 5) >= star
+                            ? 'text-amber-400'
+                            : 'text-slate-600'
+                        }
+                      >
+                        <Star className="w-4 h-4 fill-current" />
+                      </button>
+                    ))}
+                  </div>
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-secondary-theme mb-1">Data real da entrega</label>
+                    <input
+                      type="date"
+                      value={item.actualDeliveryDate || ''}
+                      onChange={(e) =>
+                        setDraftItems((prev) =>
+                          prev.map((d) =>
+                            d.id === item.id ? { ...d, actualDeliveryDate: e.target.value } : d
+                          )
+                        )
+                      }
+                      className="w-full surface-elevated rounded-lg px-2.5 py-1.5 text-primary-theme"
+                    />
+                  </div>
+                  <div className="flex items-end pb-1">
+                    <label className="inline-flex items-center gap-2 text-amber-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(item.partialOrDivergent)}
+                        onChange={(e) =>
+                          setDraftItems((prev) =>
+                            prev.map((d) =>
+                              d.id === item.id ? { ...d, partialOrDivergent: e.target.checked } : d
+                            )
+                          )
+                        }
+                      />
+                      Parcial / com divergências
+                    </label>
+                  </div>
+                  <div>
+                    <label className="block text-secondary-theme mb-1">
+                      Obs. recebimento (120 chars)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={item.receiptNotes || ''}
+                      onChange={(e) =>
+                        setDraftItems((prev) =>
+                          prev.map((d) =>
+                            d.id === item.id ? { ...d, receiptNotes: e.target.value } : d
+                          )
+                        )
+                      }
+                      placeholder="Opcional"
+                      className="w-full surface-elevated rounded-lg px-2.5 py-1.5 text-primary-theme"
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              <div>
+                <label className="block text-secondary-theme mb-1">
+                  Nº da NF-e / Cupom (para Ordem de Cobrança)
+                </label>
+                <input
+                  type="text"
+                  value={invoiceNumber}
+                  onChange={(e) => setInvoiceNumber(e.target.value)}
+                  placeholder="Ex.: NF 004128"
+                  className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+
+              {hasAnyDivergence && (
+                <div className="flex items-end pb-2">
+                  <label className="inline-flex items-center gap-2 text-amber-300 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={adjustPayable}
+                      onChange={(e) => setAdjustPayable(e.target.checked)}
+                    />
+                    Ajustar valor final a pagar por divergência
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {hasAnyDivergence && adjustPayable && (
+              <div className="surface-card rounded-xl p-3 grid grid-cols-1 sm:grid-cols-3 gap-2 border border-amber-500/40">
+                <div>
+                  <label className="block text-secondary-theme mb-1">Novo Valor Final (R$)</label>
+                  <input
+                    type="text"
+                    value={adjustedTotalInput}
+                    onChange={(e) => setAdjustedTotalInput(e.target.value)}
+                    className="w-full surface-elevated rounded-lg px-3 py-1.5 text-primary-theme"
+                  />
+                </div>
+                <div>
+                  <label className="block text-secondary-theme mb-1">Como foi ajustado</label>
+                  <input
+                    type="text"
+                    value={adjustHow}
+                    onChange={(e) => setAdjustHow(e.target.value)}
+                    className="w-full surface-elevated rounded-lg px-3 py-1.5 text-primary-theme"
+                  />
+                </div>
+                <div>
+                  <label className="block text-secondary-theme mb-1">Por quê (120 chars)</label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={adjustReason}
+                    onChange={(e) => setAdjustReason(e.target.value)}
+                    placeholder="Motivo da divergência"
+                    className="w-full surface-elevated rounded-lg px-3 py-1.5 text-primary-theme"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              {!allDraftReceived ? (
                 <button
                   type="button"
-                  onClick={() => void handleToggleItemReceived(item.id)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-semibold ${
-                    item.received
-                      ? 'bg-emerald-500 text-slate-950'
-                      : 'surface-elevated text-secondary-theme hover:text-primary-theme'
-                  }`}
+                  onClick={() => void handleSaveOrSettleReceipt(false)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-cyan-500 text-slate-950 font-semibold"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
-                  {item.received ? 'Recebido' : 'Marcar Recebido'}
+                  <Save className="w-4 h-4" />
+                  Salvar Conferência
                 </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Etapa 4: Recebido */}
-      {po.status === 'received' && (
-        <div className="surface-elevated rounded-2xl p-4 space-y-2 border border-emerald-500/30">
-          <div className="font-bold text-emerald-400 flex items-center gap-2">
-            <PackageSearch className="w-5 h-5" />
-            Pedido Recebido e Baixado em {formatDateBR(po.actualDeliveryDate)}
-          </div>
-          <p className="text-secondary-theme">
-            Aprovado por: {po.approvedBy || '—'} · Total: {formatBRL(po.totalCents)} · Estoque e
-            Contas a Pagar atualizados.
-          </p>
-        </div>
-      )}
-
-      {/* Detalhes Consolidados das Etapas Anteriores (visível após sair de Cotação) */}
-      {po.status !== 'quotation' && (
-        <div className="surface-elevated rounded-2xl p-4 space-y-3 border border-theme">
-          <div className="font-bold text-primary-theme">
-            Resumo de Cotação, Aprovação &amp; Rastreios
-          </div>
-
-          <div className="space-y-2">
-            {po.items.map((item) => (
-              <div key={item.id} className="surface-card rounded-xl p-3 space-y-1">
-                <div className="flex flex-wrap justify-between gap-2">
-                  <strong>
-                    {item.name} ({item.quantity}x)
-                  </strong>
-                  <span>
-                    {formatBRL(item.unitCostCents)}/un. · Subtotal:{' '}
-                    <strong>{formatBRL(item.unitCostCents * item.quantity)}</strong>
-                    {item.received && (
-                      <span className="ml-2 text-emerald-400 font-semibold">
-                        (Recebido {item.receivedAt ? formatDateBR(item.receivedAt) : ''})
-                      </span>
-                    )}
-                  </span>
-                </div>
-                {item.marketStats && (
-                  <div className="text-secondary-theme flex flex-wrap gap-3">
-                    <span>Mais Baixo ML: {formatBRL(item.marketStats.minCents)}</span>
-                    <span>Médio ML: {formatBRL(item.marketStats.avgCents)}</span>
-                    <span>Mais Alto ML: {formatBRL(item.marketStats.maxCents)}</span>
-                  </div>
-                )}
-                {(item.productQuotes || []).length > 0 && (
-                  <div className="text-secondary-theme">
-                    Códigos cotados:{' '}
-                    {(item.productQuotes || [])
-                      .map(
-                        (q) =>
-                          `${q.code} (${formatBRL(q.priceCents)})${q.selected ? ' [Escolhido]' : ''}`
-                      )
-                      .join(' · ')}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-
-          {trackingCodes.length > 0 && po.status !== 'ordered' && po.status !== 'approved' && (
-            <div className="space-y-1.5 pt-2 border-t border-theme">
-              <div className="font-semibold text-cyan-400">Códigos de Rastreio Registrados:</div>
-              {trackingCodes.map((t) => (
-                <div key={t.id} className="text-secondary-theme">
-                  <strong className="font-mono text-primary-theme">{t.code}</strong> (
-                  {t.carrier || 'Entrega'}) · Prev: {formatDateBR(t.estimatedDeliveryDate)}
-                </div>
-              ))}
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleSaveOrSettleReceipt(true)}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold"
+                >
+                  <PackageCheck className="w-5 h-5" />
+                  Baixar Pedido
+                </button>
+              )}
             </div>
-          )}
+          </div>
+        </div>
+      )}
+
+      {/* ETAPA 4: BAIXADO -> ORDEM DE COBRANÇA PDF */}
+      {po.status === 'received' && (
+        <div className="surface-elevated rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 border border-emerald-500/30">
+          <div>
+            <div className="font-bold text-emerald-400 flex items-center gap-2">
+              <PackageSearch className="w-5 h-5" />
+              Pedido Baixado em {formatDateBR(po.settledAt || po.actualDeliveryDate)}
+            </div>
+            <p className="text-secondary-theme">
+              NF-e: {po.invoiceNumber || 'Não informada'} · Conferido por: {po.settledBy || '—'} ·
+              Economia: {formatBRL(orderSavingsCents)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handlePrintBillingOrder}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-500 text-slate-950 font-bold"
+          >
+            <Printer className="w-4 h-4" />
+            Imprimir Ordem de Cobrança (PDF)
+          </button>
         </div>
       )}
 
@@ -1094,43 +1497,55 @@ export function PurchaseOrderWorkflowModal({
           <span>Histórico Cumulativo &amp; Auditoria do Pedido</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-base">
-          <div className="surface-card rounded-xl p-2.5">
-            <div className="text-secondary-theme">Emissão</div>
-            <div className="font-semibold text-primary-theme">{po.createdBy || '—'}</div>
-            <div className="text-secondary-theme">{formatDateBR(po.createdAt)}</div>
+        {po.status !== 'quotation' && (
+          <div className="space-y-2">
+            {po.items.map((item) => (
+              <div key={item.id} className="surface-card rounded-xl p-3 space-y-1">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <strong>
+                    {item.name} ({item.quantity}x)
+                  </strong>
+                  <span>
+                    {formatBRL(item.unitCostCents)}/un.
+                    {item.trackingCode && (
+                      <span className="ml-2 text-cyan-400 font-mono">[{item.trackingCode}]</span>
+                    )}
+                    {item.mlDeliveryType && (
+                      <span className="ml-1 text-amber-300 uppercase">({item.mlDeliveryType})</span>
+                    )}
+                    {item.received && (
+                      <span className="ml-2 text-emerald-400 font-semibold">
+                        Recebido {formatDateBR(item.actualDeliveryDate)} ({item.qualityRating || 5}★)
+                      </span>
+                    )}
+                  </span>
+                </div>
+                {(item.productQuotes || []).length > 0 && (
+                  <div className="text-secondary-theme">
+                    Links cotados:{' '}
+                    {(item.productQuotes || [])
+                      .map(
+                        (q) =>
+                          `${q.storeName || q.code} (${formatBRL(q.priceCents)})${
+                            q.selected ? ' [Escolhido]' : ''
+                          }`
+                      )
+                      .join(' · ')}
+                  </div>
+                )}
+                {item.selectionReason && (
+                  <div className="text-cyan-300">Motivo da escolha: {item.selectionReason}</div>
+                )}
+                {item.receiptNotes && (
+                  <div className="text-amber-300">Obs. recebimento: {item.receiptNotes}</div>
+                )}
+              </div>
+            ))}
           </div>
-          <div className="surface-card rounded-xl p-2.5">
-            <div className="text-secondary-theme">Envio p/ Aprovação</div>
-            <div className="font-semibold text-primary-theme">
-              {po.sentToApprovalBy || 'Pendente'}
-            </div>
-            <div className="text-secondary-theme">
-              {po.sentToApprovalAt ? formatDateBR(po.sentToApprovalAt) : '—'}
-            </div>
-          </div>
-          <div className="surface-card rounded-xl p-2.5">
-            <div className="text-secondary-theme">Aprovação</div>
-            <div className="font-semibold text-primary-theme">{po.approvedBy || 'Pendente'}</div>
-            <div className="text-secondary-theme">
-              {po.approvedAt ? formatDateBR(po.approvedAt) : '—'}
-            </div>
-          </div>
-          <div className="surface-card rounded-xl p-2.5">
-            <div className="text-secondary-theme">Rastreios / Baixa</div>
-            <div className="font-semibold text-primary-theme">
-              {trackingCodes.length} rastreio(s)
-            </div>
-            <div className="text-secondary-theme">
-              {po.actualDeliveryDate
-                ? `Recebido ${formatDateBR(po.actualDeliveryDate)}`
-                : `Prev: ${formatDateBR(po.expectedDeliveryDate)}`}
-            </div>
-          </div>
-        </div>
+        )}
 
         {(po.auditTrail || []).length > 0 && (
-          <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+          <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
             {[...(po.auditTrail || [])].reverse().map((ev) => (
               <div
                 key={ev.id}
@@ -1149,7 +1564,7 @@ export function PurchaseOrderWorkflowModal({
         )}
       </div>
 
-      {/* Cancelamento com Motivo Obrigatório */}
+      {/* Cancelamento com Motivo Obrigatório (até 120 chars) */}
       {po.status !== 'received' && po.status !== 'cancelled' && (
         <div className="pt-2 border-t border-theme">
           {!cancelOpen ? (
@@ -1166,7 +1581,8 @@ export function PurchaseOrderWorkflowModal({
               <input
                 type="text"
                 required
-                placeholder="Informe o motivo do cancelamento (obrigatório)"
+                maxLength={120}
+                placeholder="Motivo do cancelamento (máx. 120 caracteres)"
                 value={cancelReason}
                 onChange={(e) => setCancelReason(e.target.value)}
                 className="flex-1 min-w-[240px] surface-elevated rounded-xl px-3 py-2 text-primary-theme"

@@ -444,13 +444,18 @@ export interface PurchaseQuote {
   selected: boolean;
 }
 
+export type MlDeliveryType = 'full' | 'flex' | 'envios' | 'retira';
+
 export interface PurchaseItemProductQuote {
   id: string;
   code: string;
+  storeName?: string;
   title?: string;
   url?: string;
   priceCents: number;
-  source: 'mercadolivre' | 'manual';
+  freightCents?: number;
+  deliveryDays?: number;
+  source: 'mercadolivre' | 'web' | 'manual';
   selected?: boolean;
 }
 
@@ -467,11 +472,21 @@ export interface PurchaseOrderItem {
   name: string;
   quantity: number;
   unitCostCents: number;
+  freightCents?: number;
+  productUrl?: string;
   categoryId?: string | null;
   productQuotes?: PurchaseItemProductQuote[];
   marketStats?: PurchaseItemMarketStats;
+  selectionReason?: string; // max 120 chars
+  trackingCode?: string;
+  estimatedDeliveryDate?: string; // YYYY-MM-DD
+  mlDeliveryType?: MlDeliveryType;
   received?: boolean;
   receivedAt?: string;
+  actualDeliveryDate?: string; // YYYY-MM-DD
+  qualityRating?: number; // 1..5
+  partialOrDivergent?: boolean;
+  receiptNotes?: string; // max 120 chars
 }
 
 export interface PurchaseTrackingCode {
@@ -492,17 +507,27 @@ export interface PurchaseOrderAuditEvent {
   details?: string;
 }
 
+export interface PurchasePayableAdjustment {
+  adjustedTotalCents: number;
+  who: string;
+  how: string;
+  reason: string; // max 120 chars
+  adjustedAt: string;
+}
+
 export interface PurchaseOrder {
   id: string;
   code: string;
   title: string;
   supplierId?: string | null;
+  supplierName?: string;
   status: PurchaseOrderStatus;
   items: PurchaseOrderItem[];
   quotes: PurchaseQuote[];
   trackingCodes?: PurchaseTrackingCode[];
   auditTrail?: PurchaseOrderAuditEvent[];
   marketBenchmarkCents?: number;
+  deliveryDays?: number;
   freightCents: number;
   discountCents: number;
   totalCents: number;
@@ -511,6 +536,11 @@ export interface PurchaseOrder {
   expectedDeliveryDate: string; // YYYY-MM-DD
   actualDeliveryDate?: string; // YYYY-MM-DD
   receivedAt?: string;
+  settledAt?: string;
+  settledBy?: string;
+  invoiceNumber?: string;
+  payableAdjustment?: PurchasePayableAdjustment;
+  quotationExceptionReason?: string;
   convertedToFinanceAt?: string;
   qualityRating?: number; // 1..5
   partialReceipt?: boolean;
@@ -546,6 +576,9 @@ export interface PurchaseRequisition {
   justification?: string;
   status: PurchaseRequisitionStatus;
   purchaseOrderId?: string | null;
+  rejectedBy?: string;
+  rejectedAt?: string;
+  rejectionReason?: string; // max 120 chars
   createdAt: string;
   updatedAt: string;
 }

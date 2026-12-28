@@ -49,8 +49,17 @@ interface RequisitionsPageProps {
 
 export function RequisitionsPage({ onConvertedToPo }: RequisitionsPageProps) {
   const { user } = useAuth();
-  const { purchaseRequisitions, purchaseOrders, catalogItems, costCenters } = useFinanceData();
+  const { purchaseRequisitions, purchaseOrders, catalogItems, costCenters, employees } =
+    useFinanceData();
   const today = todayISO();
+
+  const userDefaultCostCenterId = useMemo(() => {
+    const emailLower = user?.email?.trim().toLowerCase();
+    const emp = employees.find(
+      (e) => e.active && emailLower && e.email?.trim().toLowerCase() === emailLower
+    );
+    return emp?.costCenterId || costCenters[0]?.id || 'cc-operacoes';
+  }, [employees, user?.email, costCenters]);
 
   const [statusFilter, setStatusFilter] = useState<'all' | PurchaseRequisitionStatus>('all');
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -60,10 +69,14 @@ export function RequisitionsPage({ onConvertedToPo }: RequisitionsPageProps) {
   const [catalogItemId, setCatalogItemId] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [urgency, setUrgency] = useState<PurchaseRequisitionUrgency>('medium');
-  const [costCenterId, setCostCenterId] = useState('cc-operacoes');
-  const [requester, setRequester] = useState(user?.name || '');
+  const [costCenterId, setCostCenterId] = useState(userDefaultCostCenterId);
+  const [requester, setRequester] = useState(user?.name || user?.email || '');
   const [neededByDate, setNeededByDate] = useState(today);
   const [justification, setJustification] = useState('');
+
+  // Cancelamento / Rejeição auditada (até 120 caracteres)
+  const [rejectingReq, setRejectingReq] = useState<PurchaseRequisition | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   const catalogMap = useMemo(() => new Map(catalogItems.map((c) => [c.id, c])), [catalogItems]);
   const costCenterMap = useMemo(() => new Map(costCenters.map((c) => [c.id, c])), [costCenters]);
@@ -175,8 +188,25 @@ export function RequisitionsPage({ onConvertedToPo }: RequisitionsPageProps) {
       });
     });
 
-    setFeedback(`Requisição ${req.code} convertida no Pedido ${poCode} (Em Cotação)!`);
+    setFeedback(`Requisição ${req.code} aceita e aberta como Pedido Interno ${poCode} em Pedidos e Cotações!`);
     onConvertedToPo?.();
+  };
+
+  const handleConfirmRejectReq = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectingReq || !rejectReason.trim()) return;
+    const now = new Date().toISOString();
+    const actor = user?.name || user?.email || 'usuário';
+    await db.purchaseRequisitions.update(rejectingReq.id, {
+      status: 'rejected',
+      rejectedBy: actor,
+      rejectedAt: now,
+      rejectionReason: rejectReason.trim().slice(0, 120),
+      updatedAt: now
+    });
+    setFeedback(`Requisição ${rejectingReq.code} cancelada por ${actor}.`);
+    setRejectingReq(null);
+    setRejectReason('');
   };
 
   return (
@@ -330,6 +360,13 @@ export function RequisitionsPage({ onConvertedToPo }: RequisitionsPageProps) {
                       >
                         {STATUS_LABELS[req.status]}
                       </span>
+                      {req.status === 'rejected' && req.rejectionReason && (
+                        <div className="text-rose-400 mt-1 max-w-xs">
+                          Por {req.rejectedBy || '—'} em{' '}
+                          {req.rejectedAt ? formatDateBR(req.rejectedAt) : '—'}:{' '}
+                          {req.rejectionReason}
+                        </div>
+                      )}
                       {req.status === 'converted' &&
                         req.purchaseOrderId &&
                         (() => {
@@ -366,31 +403,22 @@ export function RequisitionsPage({ onConvertedToPo }: RequisitionsPageProps) {
                           <>
                             <button
                               type="button"
-                              onClick={() => {
-                                void db.purchaseRequisitions.update(req.id, {
-                                  status: 'approved',
-                                  updatedAt: new Date().toISOString()
-                                });
-                                setFeedback(`Requisição ${req.code} aceita! Agora você pode gerar o Pedido Externo.`);
-                              }}
+                              onClick={() => void handleConvertToPo(req)}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-semibold hover:bg-emerald-600"
                             >
                               <CheckCircle2 className="w-4 h-4" />
-                              Aceitar
+                              Aceitar &amp; Abrir Pedido
                             </button>
                             <button
                               type="button"
                               onClick={() => {
-                                void db.purchaseRequisitions.update(req.id, {
-                                  status: 'rejected',
-                                  updatedAt: new Date().toISOString()
-                                });
-                                setFeedback(`Requisição ${req.code} rejeitada.`);
+                                setRejectingReq(req);
+                                setRejectReason('');
                               }}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/20 text-rose-400 font-semibold hover:bg-rose-500/30"
                             >
                               <XCircle className="w-4 h-4" />
-                              Rejeitar
+                              Cancelar
                             </button>
                           </>
                         )}
@@ -585,6 +613,49 @@ export function RequisitionsPage({ onConvertedToPo }: RequisitionsPageProps) {
               className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold"
             >
               Enviar Requisição
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Cancelamento de Requisição (até 120 chars) */}
+      <Modal
+        open={Boolean(rejectingReq)}
+        onClose={() => setRejectingReq(null)}
+        title={rejectingReq ? `Cancelar Requisição ${rejectingReq.code}` : 'Cancelar Requisição'}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={(e) => void handleConfirmRejectReq(e)} className="space-y-4 text-base">
+          <div>
+            <label className="block text-secondary-theme mb-1">
+              Motivo do cancelamento (máx. 120 caracteres) *
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={120}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Ex.: Item já disponível no estoque"
+              className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+            />
+            <div className="text-secondary-theme text-right mt-1">
+              {rejectReason.length}/120
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setRejectingReq(null)}
+              className="px-4 py-2 rounded-xl surface-elevated text-secondary-theme"
+            >
+              Voltar
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-rose-500 text-slate-950 font-semibold"
+            >
+              Confirmar Cancelamento
             </button>
           </div>
         </form>
