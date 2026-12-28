@@ -12,6 +12,7 @@ import {
   XCircle
 } from 'lucide-react';
 import { db } from '../db/database';
+import { useFinanceData } from '../db/hooks';
 import { buildCustomerAndContractForDeal, computeProposalTotals } from '../lib/commercial';
 import { addMonthsISO, formatBRL, formatDateBR, parseBRLInput, todayISO } from '../lib/format';
 import type {
@@ -68,6 +69,7 @@ export function DealStageWorkflowModal({
   onLoseDeal: (deal: Deal, futureReopenDate: string) => Promise<void>;
   onFeedback: (msg: string) => void;
 }) {
+  const { financeSettings } = useFinanceData();
   const today = todayISO();
   const currentIdx = PIPELINE_STEPS.findIndex((s) => s.id === deal.stage);
   const totals = useMemo(
@@ -125,7 +127,9 @@ export function DealStageWorkflowModal({
   const [ctrRecurrence, setCtrRecurrence] = useState<ContractRecurrence>(
     deal.paymentType === 'recurring' ? 'mensal' : 'unica'
   );
-  const [ctrIndex, setCtrIndex] = useState('IPCA');
+  const [ctrIndex, setCtrIndex] = useState<string>(
+    financeSettings?.defaultContractAdjustmentIndex || 'IPCA'
+  );
   const [ctrStart, setCtrStart] = useState(today);
   const [ctrEnd, setCtrEnd] = useState(
     addMonthsISO(today, Math.max(1, deal.recurringMonths || 12))
@@ -195,6 +199,7 @@ export function DealStageWorkflowModal({
       const built = buildCustomerAndContractForDeal({
         deal,
         contracts,
+        defaultAdjustmentIndex: financeSettings?.defaultContractAdjustmentIndex,
         now,
         today
       });

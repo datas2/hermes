@@ -74,6 +74,15 @@ export function SettingsPage() {
   const [inactivityMinutes, setInactivityMinutes] = useState(
     () => financeSettings?.inactivityTimeoutMinutes ?? 0
   );
+  const [crmStalledDays, setCrmStalledDays] = useState(
+    () => financeSettings?.crmStalledDays ?? 7
+  );
+  const [commercialTargetMarginPct, setCommercialTargetMarginPct] = useState(
+    () => financeSettings?.commercialTargetMarginPct ?? 30
+  );
+  const [defaultContractAdjustmentIndex, setDefaultContractAdjustmentIndex] = useState<
+    'IPCA' | 'IGP-M' | 'INPC' | 'Fixo'
+  >(() => financeSettings?.defaultContractAdjustmentIndex ?? 'IPCA');
   const [slaCritical, setSlaCritical] = useState(
     () => financeSettings?.slaPolicy?.criticalHours ?? 4
   );
@@ -243,6 +252,9 @@ export function SettingsPage() {
       id: 'default',
       emergencyReserveMonths: Math.max(1, Math.min(24, reserveMonths)),
       monthlySalesTargetCents: parseBRLInput(salesTargetInput),
+      crmStalledDays: Math.max(1, Math.min(90, crmStalledDays)),
+      commercialTargetMarginPct: Math.max(0, Math.min(100, commercialTargetMarginPct)),
+      defaultContractAdjustmentIndex,
       purchaseApprovalLimitCents: parseBRLInput(approvalLimitInput),
       stockCoverageAlertDays: Math.max(1, Math.min(365, stockAlertDays)),
       inactivityTimeoutMinutes: Math.max(0, inactivityMinutes),
@@ -766,6 +778,45 @@ export function SettingsPage() {
                     onChange={(e) => setInactivityMinutes(Number(e.target.value) || 0)}
                     className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
                   />
+                </div>
+                <div>
+                  <label className="block text-secondary-theme mb-1">Card parado CRM (dias)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={90}
+                    value={crmStalledDays}
+                    onChange={(e) => setCrmStalledDays(Number(e.target.value) || 7)}
+                    className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                  />
+                </div>
+                <div>
+                  <label className="block text-secondary-theme mb-1">Meta Margem Com. (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={commercialTargetMarginPct}
+                    onChange={(e) => setCommercialTargetMarginPct(Number(e.target.value) || 0)}
+                    className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                  />
+                </div>
+                <div>
+                  <label className="block text-secondary-theme mb-1">Reajuste Padrão CTR</label>
+                  <select
+                    value={defaultContractAdjustmentIndex}
+                    onChange={(e) =>
+                      setDefaultContractAdjustmentIndex(
+                        e.target.value as 'IPCA' | 'IGP-M' | 'INPC' | 'Fixo'
+                      )
+                    }
+                    className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                  >
+                    <option value="IPCA">IPCA</option>
+                    <option value="IGP-M">IGP-M</option>
+                    <option value="INPC">INPC</option>
+                    <option value="Fixo">Fixo</option>
+                  </select>
                 </div>
               </div>
 

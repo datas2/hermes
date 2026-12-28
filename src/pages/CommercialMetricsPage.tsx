@@ -112,6 +112,8 @@ export function CommercialMetricsPage() {
   );
 
   const monthlyTargetCents = financeSettings?.monthlySalesTargetCents ?? 25_000_00;
+  const stalledDaysThreshold = financeSettings?.crmStalledDays ?? 7;
+  const targetMarginPct = financeSettings?.commercialTargetMarginPct ?? 30;
   const periodTargetCents = monthlyTargetCents * windowMonths;
   const goalProgress = periodTargetCents > 0 ? metrics.wonInPeriodTotalCents / periodTargetCents : 0;
 
@@ -144,9 +146,10 @@ export function CommercialMetricsPage() {
         catalogItems,
         metrics,
         monthlyTargetCents,
+        stalledDaysThreshold,
         today
       }),
-    [deals, contracts, catalogItems, metrics, monthlyTargetCents, today]
+    [deals, contracts, catalogItems, metrics, monthlyTargetCents, stalledDaysThreshold, today]
   );
 
   const sourceChartData = metrics.bySource.map((s) => ({
@@ -550,7 +553,8 @@ export function CommercialMetricsPage() {
                 {advanced.prospectingAndDiagnosis.leadsWithoutContactCount} sem contato
               </p>
               <p className="text-base text-muted-theme mt-1">
-                {advanced.prospectingAndDiagnosis.stalledDealsCount} card(s) parado(s) ≥ 7 dias
+                {advanced.prospectingAndDiagnosis.stalledDealsCount} card(s) parado(s) ≥{' '}
+                {stalledDaysThreshold} dias
               </p>
             </div>
 
@@ -681,13 +685,21 @@ export function CommercialMetricsPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="surface-card rounded-2xl p-5">
               <div className="text-secondary-theme text-base">Margem Bruta Realizada</div>
-              <p className="text-2xl font-bold text-emerald-400 mt-2">
+              <p
+                className={`text-2xl font-bold mt-2 ${
+                  advanced.profitabilityAndMix.wonGrossMarginPct !== null &&
+                  advanced.profitabilityAndMix.wonGrossMarginPct < targetMarginPct
+                    ? 'text-amber-400'
+                    : 'text-emerald-400'
+                }`}
+              >
                 {advanced.profitabilityAndMix.wonGrossMarginPct !== null
                   ? `${advanced.profitabilityAndMix.wonGrossMarginPct.toFixed(1)}%`
                   : '—'}
               </p>
               <p className="text-base text-muted-theme mt-1">
-                Lucro bruto: {formatBRL(advanced.profitabilityAndMix.wonGrossProfitCents)}
+                Lucro bruto: {formatBRL(advanced.profitabilityAndMix.wonGrossProfitCents)} • Meta:{' '}
+                {targetMarginPct}%
               </p>
             </div>
 

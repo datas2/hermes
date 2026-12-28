@@ -337,6 +337,7 @@ export function CrmPage() {
       const built = buildCustomerAndContractForDeal({
         deal: { id: dealId, ...payload },
         contracts,
+        defaultAdjustmentIndex: financeSettings?.defaultContractAdjustmentIndex,
         now,
         today: todayISO()
       });

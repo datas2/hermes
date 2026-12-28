@@ -270,6 +270,9 @@ export interface FinanceSettings {
   id: string; // 'default'
   emergencyReserveMonths: number;
   monthlySalesTargetCents?: number;
+  crmStalledDays?: number;
+  defaultContractAdjustmentIndex?: 'IPCA' | 'IGP-M' | 'INPC' | 'Fixo';
+  commercialTargetMarginPct?: number;
   purchaseApprovalLimitCents?: number;
   stockCoverageAlertDays?: number;
   payrollTaxRegime?: PayrollTaxRegime;
