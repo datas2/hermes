@@ -20,6 +20,7 @@ import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  computeChecklistIntelligence,
   computeLogisticsMetrics,
   computePredictedMaintenances,
   normalizePlate
@@ -33,6 +34,7 @@ import type {
   RoutePurpose,
   TrafficFineStatus,
   Vehicle,
+  VehicleChecklist,
   VehicleFuelType,
   VehicleMaintenance,
   VehicleRoute,
@@ -115,6 +117,48 @@ export function LogisticsPage() {
       today
     ]
   );
+
+  const checklistIntel = useMemo(
+    () =>
+      computeChecklistIntelligence({
+        vehicles,
+        checklists: vehicleChecklists,
+        maintenances: vehicleMaintenances,
+        routes: vehicleRoutes,
+        fuelLogs,
+        employees,
+        today
+      }),
+    [vehicles, vehicleChecklists, vehicleMaintenances, vehicleRoutes, fuelLogs, employees, today]
+  );
+
+  const [viewingChecklist, setViewingChecklist] = useState<VehicleChecklist | null>(null);
+
+  const handleCreatePreventiveFromAlert = async (
+    vehicleId: string,
+    title: string,
+    description: string
+  ) => {
+    const vehicle = vehicles.find((v) => v.id === vehicleId);
+    if (!vehicle) return;
+    const now = new Date().toISOString();
+    const code = nextCode('MAN', vehicleMaintenances);
+    await db.vehicleMaintenances.put({
+      id: crypto.randomUUID(),
+      code,
+      vehicleId,
+      kind: 'preventive',
+      status: 'scheduled',
+      title,
+      description,
+      scheduledDate: today,
+      odometerKm: vehicle.odometerKm,
+      costCents: 0,
+      createdAt: now,
+      updatedAt: now
+    });
+    setFeedback(`Preventiva prioritária ${code} agendada para ${vehicle.plate}.`);
+  };
 
   // Modal: Vehicle
   const [vehicleModalOpen, setVehicleModalOpen] = useState(false);
@@ -741,6 +785,71 @@ export function LogisticsPage() {
         </div>
       )}
 
+      {/* Alertas Preditivos (Reincidência de Checklist & Queda de Consumo) */}
+      {(checklistIntel.recurrenceAlerts.length > 0 || checklistIntel.fuelAnomalyAlerts.length > 0) && (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2.5">
+          <div className="font-semibold text-amber-300 flex items-center gap-2 text-base">
+            <HeartPulse className="w-5 h-5 text-amber-400" />
+            Inteligência Preditiva: Sinais Precoces Detectados ({checklistIntel.recurrenceAlerts.length + checklistIntel.fuelAnomalyAlerts.length})
+          </div>
+          <div className="space-y-2">
+            {checklistIntel.recurrenceAlerts.map((al) => (
+              <div
+                key={`${al.vehicleId}-${al.itemKey}`}
+                className="surface-card rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-base"
+              >
+                <div>
+                  <span className="font-mono font-bold text-cyan-400 mr-2">{al.plate}</span>
+                  <span className="font-semibold text-primary-theme">
+                    Reincidência ({al.occurrences}x Atenção): {al.itemLabel}
+                  </span>
+                  {al.latestNote && <span className="text-muted-theme ml-2">• {al.latestNote}</span>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCreatePreventiveFromAlert(
+                      al.vehicleId,
+                      `Preventiva Prioritária: ${al.itemLabel}`,
+                      `Sinal precoce detectado ${al.occurrences}x em checklists (${al.latestNote || al.group}).`
+                    )
+                  }
+                  className="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-semibold"
+                >
+                  Agendar Preventiva
+                </button>
+              </div>
+            ))}
+            {checklistIntel.fuelAnomalyAlerts.map((fa) => (
+              <div
+                key={`fuel-${fa.vehicleId}`}
+                className="surface-card rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-base"
+              >
+                <div>
+                  <span className="font-mono font-bold text-cyan-400 mr-2">{fa.plate}</span>
+                  <span className="font-semibold text-primary-theme">
+                    Queda de {fa.dropPct}% no consumo ({fa.latestKmPerLiter} vs {fa.historicalKmPerLiter} km/L) + alerta em {fa.relatedIssueLabel}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCreatePreventiveFromAlert(
+                      fa.vehicleId,
+                      `Inspeção Eficiência & Consumo — ${fa.plate}`,
+                      `Queda de ${fa.dropPct}% no km/L correlacionada com ${fa.relatedIssueLabel}.`
+                    )
+                  }
+                  className="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-semibold"
+                >
+                  Agendar Inspeção
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Abas */}
       <div className="surface-card rounded-2xl p-2 flex flex-wrap gap-2">
         {(
@@ -1185,15 +1294,26 @@ export function LogisticsPage() {
 
           {/* Checklists Recebidos */}
           <div className="surface-card rounded-2xl p-5 space-y-3">
-            <h4 className="font-semibold text-primary-theme flex items-center gap-2">
-              <ClipboardCheck className="w-4 h-4 text-cyan-400" />
-              Checklists Veiculares Recebidos (Portal do Motorista &amp; Interno)
-            </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="font-semibold text-primary-theme flex items-center gap-2">
+                <ClipboardCheck className="w-4 h-4 text-cyan-400" />
+                Checklists Veiculares Recebidos (Portal do Motorista &amp; Interno)
+              </h4>
+              {checklistIntel.driverCompliance30d.some((d) => d.nonCompliant) && (
+                <span className="px-3 py-1 rounded-xl bg-amber-500/15 text-amber-400 text-base font-semibold">
+                  Pendências 30d:{' '}
+                  {checklistIntel.driverCompliance30d
+                    .filter((d) => d.nonCompliant)
+                    .map((d) => d.driverName)
+                    .join(', ')}
+                </span>
+              )}
+            </div>
             {vehicleChecklists.length === 0 ? (
               <p className="text-base text-muted-theme">Nenhum checklist enviado ainda.</p>
             ) : (
               <div className="space-y-2.5">
-                {vehicleChecklists.slice(0, 15).map((chk) => (
+                {vehicleChecklists.slice(0, 20).map((chk) => (
                   <div
                     key={chk.id}
                     className="surface-elevated rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-base"
@@ -1201,27 +1321,39 @@ export function LogisticsPage() {
                     <div>
                       <span className="font-mono font-bold text-cyan-400 mr-2">{chk.plate}</span>
                       <span className="font-semibold text-primary-theme">{chk.driverName}</span>
+                      {chk.driverCode && (
+                        <span className="ml-1.5 text-muted-theme font-mono">({chk.driverCode})</span>
+                      )}
                       <span className="text-muted-theme ml-2">
                         • {chk.odometerKm.toLocaleString('pt-BR')} km •{' '}
                         {formatDateBR(chk.createdAt)}
                       </span>
                       {chk.notes && <p className="text-secondary-theme mt-0.5">{chk.notes}</p>}
                     </div>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-lg font-semibold ${
-                        chk.overallStatus === 'approved'
-                          ? 'bg-emerald-500/20 text-emerald-400'
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-lg font-semibold ${
+                          chk.overallStatus === 'approved'
+                            ? 'bg-emerald-500/20 text-emerald-400'
+                            : chk.overallStatus === 'attention'
+                              ? 'bg-amber-500/20 text-amber-400'
+                              : 'bg-rose-500/20 text-rose-400'
+                        }`}
+                      >
+                        {chk.overallStatus === 'approved'
+                          ? 'Aprovado'
                           : chk.overallStatus === 'attention'
-                            ? 'bg-amber-500/20 text-amber-400'
-                            : 'bg-rose-500/20 text-rose-400'
-                      }`}
-                    >
-                      {chk.overallStatus === 'approved'
-                        ? 'Aprovado'
-                        : chk.overallStatus === 'attention'
-                          ? 'Atenção'
-                          : 'Bloqueado'}
-                    </span>
+                            ? 'Atenção'
+                            : 'Bloqueado'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setViewingChecklist(chk)}
+                        className="px-3 py-1 rounded-lg surface-card text-cyan-400 font-semibold hover:underline"
+                      >
+                        Ver Respostas
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -2331,6 +2463,97 @@ export function LogisticsPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* MODAL: Respostas Detalhadas do Checklist */}
+      <Modal
+        open={Boolean(viewingChecklist)}
+        onClose={() => setViewingChecklist(null)}
+        title={`Respostas do Checklist — ${viewingChecklist?.plate || ''}`}
+      >
+        {viewingChecklist && (
+          <div className="space-y-4 text-base">
+            <div className="surface-elevated rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-semibold text-primary-theme">
+                  Motorista: {viewingChecklist.driverName}{' '}
+                  {viewingChecklist.driverCode ? `(${viewingChecklist.driverCode})` : ''}
+                </p>
+                <p className="text-secondary-theme">
+                  Data: {formatDateBR(viewingChecklist.createdAt)} • Hodômetro:{' '}
+                  {viewingChecklist.odometerKm.toLocaleString('pt-BR')} km • Origem:{' '}
+                  {viewingChecklist.source === 'portal' ? 'Portal sem login' : 'Interno'}
+                </p>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-lg font-semibold ${
+                  viewingChecklist.overallStatus === 'approved'
+                    ? 'bg-emerald-500/20 text-emerald-400'
+                    : viewingChecklist.overallStatus === 'attention'
+                      ? 'bg-amber-500/20 text-amber-400'
+                      : 'bg-rose-500/20 text-rose-400'
+                }`}
+              >
+                {viewingChecklist.overallStatus === 'approved'
+                  ? 'Aprovado'
+                  : viewingChecklist.overallStatus === 'attention'
+                    ? 'Atenção'
+                    : 'Bloqueado'}
+              </span>
+            </div>
+
+            <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+              {viewingChecklist.items.map((item) => (
+                <div
+                  key={item.key}
+                  className="surface-elevated rounded-xl px-3.5 py-2.5 flex flex-col gap-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-primary-theme font-medium">
+                      {item.label}
+                      <span className="text-muted-theme ml-1.5">({item.group})</span>
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-lg font-semibold shrink-0 ${
+                        item.status === 'ok'
+                          ? 'bg-emerald-500/20 text-emerald-400'
+                          : item.status === 'attention'
+                            ? 'bg-amber-500/20 text-amber-400'
+                            : 'bg-rose-500/20 text-rose-400'
+                      }`}
+                    >
+                      {item.status === 'ok'
+                        ? 'OK'
+                        : item.status === 'attention'
+                          ? 'Atenção'
+                          : 'Defeito'}
+                    </span>
+                  </div>
+                  {item.notes && (
+                    <p className="text-amber-300">Obs. motorista: {item.notes}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {viewingChecklist.notes && (
+              <div className="surface-elevated rounded-xl p-3">
+                <span className="font-semibold text-secondary-theme">Observação geral: </span>
+                <span className="text-primary-theme">{viewingChecklist.notes}</span>
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setViewingChecklist(null)}
+                className="px-4 py-2 rounded-xl surface-elevated text-primary-theme font-semibold"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

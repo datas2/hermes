@@ -13,6 +13,7 @@ import { useFinanceData } from '../db/hooks';
 import {
   DEFAULT_CHECKLIST_ITEMS,
   evaluateChecklist,
+  findRecurringAttentionForVehicle,
   normalizeDriverCode,
   normalizePlate
 } from '../lib/logistics';
@@ -29,7 +30,7 @@ interface DriverChecklistPortalProps {
 }
 
 export function DriverChecklistPortal({ onBackToLogin }: DriverChecklistPortalProps) {
-  const { vehicles, employees, vehicleMaintenances } = useFinanceData();
+  const { vehicles, employees, vehicleMaintenances, vehicleChecklists } = useFinanceData();
   const today = todayISO();
 
   const [plateInput, setPlateInput] = useState('');
@@ -120,6 +121,14 @@ export function DriverChecklistPortal({ onBackToLogin }: DriverChecklistPortalPr
         Math.round(Number(odometerInput) || matchedVehicle.odometerKm)
       );
       const evaluation = evaluateChecklist(items);
+      const recurringAttention =
+        evaluation.defectItems.length === 0
+          ? findRecurringAttentionForVehicle(
+              matchedVehicle.id,
+              evaluation.attentionItems,
+              vehicleChecklists
+            )
+          : [];
       const checklistId = crypto.randomUUID();
       let generatedMaintenanceId: string | null = null;
       let generatedMaintenanceCode: string | undefined;
@@ -128,7 +137,11 @@ export function DriverChecklistPortal({ onBackToLogin }: DriverChecklistPortalPr
         'rw',
         [db.vehicleChecklists, db.vehicles, db.vehicleMaintenances],
         async () => {
-          if (evaluation.defectItems.length > 0 || evaluation.hasCriticalDefect) {
+          if (
+            evaluation.defectItems.length > 0 ||
+            evaluation.hasCriticalDefect ||
+            recurringAttention.length > 0
+          ) {
             let maxMan = 0;
             for (const m of vehicleMaintenances) {
               const match = (m.code || '').match(/^MAN-(\d+)$/i);
@@ -136,19 +149,28 @@ export function DriverChecklistPortal({ onBackToLogin }: DriverChecklistPortalPr
             }
             generatedMaintenanceId = crypto.randomUUID();
             generatedMaintenanceCode = `MAN-${maxMan + 1}`;
-            const issueLabels = evaluation.defectItems
-              .concat(evaluation.attentionItems)
-              .map((i) => `${i.label}${i.notes ? ` (${i.notes})` : ''}`)
-              .join('; ');
+            const isRecurrenceOnly =
+              evaluation.defectItems.length === 0 && !evaluation.hasCriticalDefect;
+            const issueLabels = (
+              isRecurrenceOnly
+                ? recurringAttention.map(
+                    (r) => `${r.label} (${r.occurrences}x Atenção${r.latestNote ? `: ${r.latestNote}` : ''})`
+                  )
+                : evaluation.defectItems
+                    .concat(evaluation.attentionItems)
+                    .map((i) => `${i.label}${i.notes ? ` (${i.notes})` : ''}`)
+            ).join('; ');
 
             await db.vehicleMaintenances.put({
               id: generatedMaintenanceId,
               code: generatedMaintenanceCode,
               vehicleId: matchedVehicle.id,
               checklistId,
-              kind: 'corrective',
+              kind: isRecurrenceOnly ? 'preventive' : 'corrective',
               status: 'scheduled',
-              title: `Anomalia Checklist — ${matchedVehicle.plate}`,
+              title: isRecurrenceOnly
+                ? `Preventiva Prioritária (Reincidência) — ${matchedVehicle.plate}`
+                : `Anomalia Checklist — ${matchedVehicle.plate}`,
               description: `Aberto automaticamente pelo motorista ${matchedDriver.name}: ${issueLabels}`.slice(
                 0,
                 500
