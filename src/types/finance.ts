@@ -330,6 +330,13 @@ export interface CatalogItem {
   costCents: number;
   supplierId?: string | null;
   productUrl?: string;
+  deliveryDays?: number;
+  freightCents?: number;
+  paymentType?: 'cash' | 'installments';
+  installmentsCount?: number;
+  discountType?: 'value' | 'percent';
+  discountCents?: number;
+  paymentDiscountPercent?: number;
   trackStock: boolean;
   stockQty: number;
   minStockQty: number;

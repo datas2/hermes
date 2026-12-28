@@ -225,17 +225,44 @@ export function PurchasingPage() {
     if (selectedCatalogId) {
       const cat = catalogItems.find((c) => c.id === selectedCatalogId);
       if (!cat) return;
+      const qty = Math.max(1, customQty);
+      const unitCost = linkPriceCents > 0 ? linkPriceCents : cat.costCents > 0 ? cat.costCents : cat.priceCents;
+      const effectiveUrl = trimmedLink || cat.productUrl;
+
       setItems((prev) => [
         ...prev,
         {
           id: crypto.randomUUID(),
           catalogItemId: cat.id,
           name: cat.name,
-          quantity: Math.max(1, customQty),
-          unitCostCents: linkPriceCents > 0 ? linkPriceCents : 0,
-          productUrl: trimmedLink || undefined
+          quantity: qty,
+          unitCostCents: unitCost,
+          freightCents: cat.freightCents || 0,
+          productUrl: effectiveUrl || undefined
         }
       ]);
+
+      // Preenche dados do pedido a partir do catálogo
+      if (cat.supplierId && !supplierId) setSupplierId(cat.supplierId);
+      if (typeof cat.deliveryDays === 'number' && cat.deliveryDays > 0) {
+        setExpectedDeliveryDate(addDaysISO(today, cat.deliveryDays));
+      }
+      if ((cat.freightCents || 0) > 0 && parseBRLInput(freightInput) === 0) {
+        setFreightInput(((cat.freightCents || 0) / 100).toFixed(2).replace('.', ','));
+      }
+      if (cat.paymentType) {
+        setPaymentType(cat.paymentType);
+        if (cat.installmentsCount) setInstallmentsCount(cat.installmentsCount);
+      }
+      const catalogDiscount =
+        cat.discountType === 'percent' && (cat.paymentDiscountPercent || 0) > 0
+          ? Math.round((unitCost * qty * (cat.paymentDiscountPercent || 0)) / 100)
+          : (cat.discountCents || 0) +
+            Math.round((unitCost * qty * (cat.paymentDiscountPercent || 0)) / 100);
+      if (catalogDiscount > 0 && parseBRLInput(discountInput) === 0) {
+        setDiscountInput((catalogDiscount / 100).toFixed(2).replace('.', ','));
+      }
+
       setSelectedCatalogId('');
       setCustomProductUrl('');
       setCustomUnitCost('');
@@ -300,7 +327,7 @@ export function PurchasingPage() {
         id: newId,
         code,
         title: title.trim().slice(0, 120),
-        supplierId: null,
+        supplierId: supplierId || null,
         status: finalStatus,
         items,
         quotes: [],
@@ -882,7 +909,18 @@ export function PurchasingPage() {
                 <div className="flex gap-2">
                   <select
                     value={selectedCatalogId}
-                    onChange={(e) => setSelectedCatalogId(e.target.value)}
+                    onChange={(e) => {
+                      const cid = e.target.value;
+                      setSelectedCatalogId(cid);
+                      const cat = catalogItems.find((c) => c.id === cid);
+                      if (cat) {
+                        if (cat.productUrl) setCustomProductUrl(cat.productUrl);
+                        const baseCents = cat.costCents > 0 ? cat.costCents : cat.priceCents;
+                        if (baseCents > 0) {
+                          setCustomUnitCost((baseCents / 100).toFixed(2).replace('.', ','));
+                        }
+                      }
+                    }}
                     className="w-40 surface-card rounded-xl px-3 py-2 text-primary-theme"
                   >
                     <option value="">Avulso...</option>

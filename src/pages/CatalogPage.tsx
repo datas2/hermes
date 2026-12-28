@@ -39,6 +39,12 @@ export function CatalogPage() {
   const [costInput, setCostInput] = useState('0,00');
   const [supplierId, setSupplierId] = useState('');
   const [productUrl, setProductUrl] = useState('');
+  const [deliveryDays, setDeliveryDays] = useState(7);
+  const [freightInput, setFreightInput] = useState('0,00');
+  const [paymentOption, setPaymentOption] = useState<'cash' | '1x' | '2x' | '3x' | '4x' | '5x' | '6x'>('cash');
+  const [discountType, setDiscountType] = useState<'value' | 'percent'>('value');
+  const [discountInput, setDiscountInput] = useState('0,00');
+  const [paymentDiscountPercent, setPaymentDiscountPercent] = useState(0);
   const [trackStock, setTrackStock] = useState(true);
   const [stockQty, setStockQty] = useState(0);
   const [minStockQty, setMinStockQty] = useState(5);
@@ -78,6 +84,12 @@ export function CatalogPage() {
     setCostInput('0,00');
     setSupplierId('');
     setProductUrl('');
+    setDeliveryDays(7);
+    setFreightInput('0,00');
+    setPaymentOption('cash');
+    setDiscountType('value');
+    setDiscountInput('0,00');
+    setPaymentDiscountPercent(0);
     setTrackStock(true);
     setStockQty(0);
     setMinStockQty(5);
@@ -89,6 +101,8 @@ export function CatalogPage() {
     e.preventDefault();
     if (!name.trim()) return;
     const now = new Date().toISOString();
+    const isCash = paymentOption === 'cash';
+    const installmentsCount = isCash ? 1 : Number(paymentOption.replace('x', '')) || 1;
     const payload = {
       name: name.trim(),
       type,
@@ -98,6 +112,13 @@ export function CatalogPage() {
       costCents: parseBRLInput(costInput),
       supplierId: supplierId || null,
       productUrl: productUrl.trim() || undefined,
+      deliveryDays: Math.max(0, deliveryDays),
+      freightCents: parseBRLInput(freightInput),
+      paymentType: (isCash ? 'cash' : 'installments') as 'cash' | 'installments',
+      installmentsCount,
+      discountType,
+      discountCents: discountType === 'value' ? parseBRLInput(discountInput) : 0,
+      paymentDiscountPercent: discountType === 'percent' ? Math.max(0, paymentDiscountPercent) : 0,
       trackStock: type === 'product' ? trackStock : false,
       stockQty: type === 'product' ? stockQty : 0,
       minStockQty: type === 'product' && trackStock ? minStockQty : 0,
@@ -256,6 +277,22 @@ export function CatalogPage() {
                             setCostInput((item.costCents / 100).toFixed(2).replace('.', ','));
                             setSupplierId(item.supplierId || '');
                             setProductUrl(item.productUrl || '');
+                            setDeliveryDays(item.deliveryDays ?? 7);
+                            setFreightInput(((item.freightCents || 0) / 100).toFixed(2).replace('.', ','));
+                            setPaymentOption(
+                              item.paymentType === 'installments'
+                                ? (`${Math.min(6, Math.max(1, item.installmentsCount || 1))}x` as
+                                    | '1x'
+                                    | '2x'
+                                    | '3x'
+                                    | '4x'
+                                    | '5x'
+                                    | '6x')
+                                : 'cash'
+                            );
+                            setDiscountType(item.discountType || 'value');
+                            setDiscountInput(((item.discountCents || 0) / 100).toFixed(2).replace('.', ','));
+                            setPaymentDiscountPercent(item.paymentDiscountPercent || 0);
                             setTrackStock(item.trackStock);
                             setStockQty(item.stockQty);
                             setMinStockQty(item.minStockQty);
@@ -420,6 +457,92 @@ export function CatalogPage() {
                 placeholder="https://..."
                 className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
               />
+            </div>
+          </div>
+
+          <div className="surface-elevated rounded-xl p-3 space-y-3">
+            <h4 className="font-semibold text-primary-theme">
+              Condições Padrão de Compra (preenche pedidos automaticamente)
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-secondary-theme mb-1">Prazo de Entrega (dias)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={deliveryDays}
+                  onChange={(e) => setDeliveryDays(Number(e.target.value) || 0)}
+                  className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+              <div>
+                <label className="block text-secondary-theme mb-1">Valor de Frete (R$)</label>
+                <input
+                  type="text"
+                  value={freightInput}
+                  onChange={(e) => setFreightInput(e.target.value)}
+                  className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+              <div>
+                <label className="block text-secondary-theme mb-1">Tipo de Pagamento</label>
+                <select
+                  value={paymentOption}
+                  onChange={(e) =>
+                    setPaymentOption(
+                      e.target.value as 'cash' | '1x' | '2x' | '3x' | '4x' | '5x' | '6x'
+                    )
+                  }
+                  className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                >
+                  <option value="cash">À vista</option>
+                  <option value="1x">1x</option>
+                  <option value="2x">2x</option>
+                  <option value="3x">3x</option>
+                  <option value="4x">4x</option>
+                  <option value="5x">5x</option>
+                  <option value="6x">6x</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-secondary-theme mb-1">Tipo de Desconto</label>
+                <select
+                  value={discountType}
+                  onChange={(e) => setDiscountType(e.target.value as 'value' | 'percent')}
+                  className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                >
+                  <option value="value">Valor Fixo (R$)</option>
+                  <option value="percent">Percentual (%)</option>
+                </select>
+              </div>
+
+              {discountType === 'value' ? (
+                <div>
+                  <label className="block text-secondary-theme mb-1">Valor do Desconto (R$)</label>
+                  <input
+                    type="text"
+                    value={discountInput}
+                    onChange={(e) => setDiscountInput(e.target.value)}
+                    className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-secondary-theme mb-1">% de Desconto</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={paymentDiscountPercent}
+                    onChange={(e) => setPaymentDiscountPercent(Number(e.target.value) || 0)}
+                    className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
+                  />
+                </div>
+              )}
             </div>
           </div>
 

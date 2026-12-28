@@ -143,11 +143,18 @@ export function RequisitionsPage({ onConvertedToPo }: RequisitionsPageProps) {
     const poId = crypto.randomUUID();
     const poCode = `PC-${String(purchaseOrders.length + 1).padStart(3, '0')}`;
 
+    const poDiscountCents =
+      item?.discountType === 'percent' && (item.paymentDiscountPercent || 0) > 0
+        ? Math.round((req.quantity * unitCostCents * (item.paymentDiscountPercent || 0)) / 100)
+        : (item?.discountCents || 0) +
+          Math.round((req.quantity * unitCostCents * (item?.paymentDiscountPercent || 0)) / 100);
+    const poFreightCents = item?.freightCents || 0;
+
     const po: PurchaseOrder = {
       id: poId,
       code: poCode,
       title: req.title,
-      supplierId: null,
+      supplierId: item?.supplierId || null,
       status: 'quotation',
       items: [
         {
@@ -155,15 +162,18 @@ export function RequisitionsPage({ onConvertedToPo }: RequisitionsPageProps) {
           catalogItemId: req.catalogItemId || null,
           name: item?.name || req.title,
           quantity: req.quantity,
-          unitCostCents
+          unitCostCents,
+          freightCents: poFreightCents,
+          productUrl: item?.productUrl
         }
       ],
       quotes: [],
-      freightCents: 0,
-      discountCents: 0,
-      totalCents: req.quantity * unitCostCents,
-      paymentType: 'cash',
-      installmentsCount: 1,
+      deliveryDays: item?.deliveryDays,
+      freightCents: poFreightCents,
+      discountCents: poDiscountCents,
+      totalCents: Math.max(0, req.quantity * unitCostCents + poFreightCents - poDiscountCents),
+      paymentType: item?.paymentType || 'cash',
+      installmentsCount: item?.installmentsCount || 1,
       expectedDeliveryDate: req.neededByDate,
       costCenterId: req.costCenterId || null,
       requisitionId: req.id,
