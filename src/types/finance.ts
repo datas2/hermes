@@ -483,6 +483,15 @@ export interface PurchaseTrackingCode {
   addedAt: string;
 }
 
+export interface PurchaseOrderAuditEvent {
+  id: string;
+  step: PurchaseOrderStatus;
+  action: string;
+  actor: string;
+  timestamp: string;
+  details?: string;
+}
+
 export interface PurchaseOrder {
   id: string;
   code: string;
@@ -492,6 +501,7 @@ export interface PurchaseOrder {
   items: PurchaseOrderItem[];
   quotes: PurchaseQuote[];
   trackingCodes?: PurchaseTrackingCode[];
+  auditTrail?: PurchaseOrderAuditEvent[];
   marketBenchmarkCents?: number;
   freightCents: number;
   discountCents: number;
@@ -506,9 +516,13 @@ export interface PurchaseOrder {
   partialReceipt?: boolean;
   receiptNotes?: string;
   costCenterId?: string | null;
+  requisitionId?: string | null;
   notes?: string;
   createdBy?: string;
+  sentToApprovalBy?: string;
+  sentToApprovalAt?: string;
   approvedBy?: string;
+  approvedAt?: string;
   cancelledBy?: string;
   cancelledAt?: string;
   cancellationReason?: string;

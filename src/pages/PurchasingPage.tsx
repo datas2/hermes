@@ -21,11 +21,13 @@ import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  appendPurchaseAuditEvent,
   buildSupplierPoWhatsAppUrl,
   computePurchaseOrderTotalCents,
   computeQuoteSaving,
   computeStockAndCostUpdates,
-  generatePayablesFromPurchaseOrder
+  generatePayablesFromPurchaseOrder,
+  resolvePoSupplierName
 } from '../lib/purchasing';
 import { rankQuotes } from '../lib/purchasingPlus';
 import { extractMlItemIdFromUrl, type MlListing } from '../lib/mercadoLivre';
@@ -52,8 +54,16 @@ const STATUS_LABELS: Record<PurchaseOrderStatus, string> = {
 
 export function PurchasingPage() {
   const { user } = useAuth();
-  const { purchaseOrders, partners, catalogItems, costCenters, accounts, categories, financeSettings } =
-    useFinanceData();
+  const {
+    purchaseOrders,
+    purchaseRequisitions,
+    partners,
+    catalogItems,
+    costCenters,
+    accounts,
+    categories,
+    financeSettings
+  } = useFinanceData();
   const today = todayISO();
   const approvalLimitCents = financeSettings?.purchaseApprovalLimitCents ?? 500_000; // R$ 5.000,00
 
@@ -355,6 +365,12 @@ export function PurchasingPage() {
         costCenterId: costCenterId || null,
         notes: notes.trim() || undefined,
         createdBy: user?.name || user?.email,
+        auditTrail: appendPurchaseAuditEvent(undefined, {
+          step: finalStatus,
+          action: 'Pedido Emitido',
+          actor: user?.email || user?.name || 'usuário',
+          details: `${items.length} item(ns) · ${formatBRL(totalCents)}`
+        }),
         createdAt: now,
         updatedAt: now
       });
@@ -642,10 +658,14 @@ export function PurchasingPage() {
                 </tr>
               ) : (
                 filtered.map((po) => {
-                  const sup = po.supplierId ? partnerMap.get(po.supplierId) : undefined;
+                  const supplierName = resolvePoSupplierName(po, partnerMap);
                   const sav = computeQuoteSaving(po.quotes, po.totalCents);
                   return (
-                    <tr key={po.id} className="hover:bg-slate-800/20">
+                    <tr
+                      key={po.id}
+                      onClick={() => setWorkflowPoId(po.id)}
+                      className="hover:bg-slate-800/20 cursor-pointer"
+                    >
                       <td className="py-3 px-4">
                         <p className="font-semibold text-primary-theme">
                           {po.code} — {po.title}
@@ -657,7 +677,7 @@ export function PurchasingPage() {
                           </span>
                         </p>
                       </td>
-                      <td className="py-3 px-4 text-secondary-theme">{sup?.name || 'A definir'}</td>
+                      <td className="py-3 px-4 text-secondary-theme">{supplierName}</td>
                       <td className="py-3 px-4 text-secondary-theme">
                         {formatDateBR(po.expectedDeliveryDate)}
                       </td>
@@ -683,7 +703,10 @@ export function PurchasingPage() {
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <td
+                        className="py-3 px-4 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <p className="font-semibold text-primary-theme">{formatBRL(po.totalCents)}</p>
                         {sav.savingCents > 0 && (
                           <p className="text-emerald-400">
@@ -691,7 +714,10 @@ export function PurchasingPage() {
                           </p>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <td
+                        className="py-3 px-4 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                           <button
                             type="button"
@@ -1394,6 +1420,17 @@ export function PurchasingPage() {
         {activeWorkflowPo && (
           <PurchaseOrderWorkflowModal
             po={activeWorkflowPo}
+            supplierName={resolvePoSupplierName(activeWorkflowPo, partnerMap)}
+            originRequisition={
+              purchaseRequisitions.find(
+                (r) =>
+                  (activeWorkflowPo.requisitionId && r.id === activeWorkflowPo.requisitionId) ||
+                  r.purchaseOrderId === activeWorkflowPo.id
+              ) || null
+            }
+            costCenterName={
+              costCenters.find((c) => c.id === activeWorkflowPo.costCenterId)?.name || undefined
+            }
             catalogItems={catalogItems}
             accounts={accounts}
             categories={categories}

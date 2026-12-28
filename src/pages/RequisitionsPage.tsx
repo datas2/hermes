@@ -10,14 +10,25 @@ import {
 import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { useAuth } from '../contexts/AuthContext';
+import { appendPurchaseAuditEvent } from '../lib/purchasing';
 import { formatDateBR, todayISO } from '../lib/format';
 import { Modal } from '../components/Modal';
 import type {
   PurchaseOrder,
+  PurchaseOrderStatus,
   PurchaseRequisition,
   PurchaseRequisitionStatus,
   PurchaseRequisitionUrgency
 } from '../types/finance';
+
+const PO_STAGE_META: Record<PurchaseOrderStatus, { label: string; cls: string }> = {
+  quotation: { label: 'Em Cotação', cls: 'bg-amber-500/15 text-amber-400' },
+  pending_approval: { label: 'Aguardando Aprovação', cls: 'bg-cyan-500/15 text-cyan-400' },
+  approved: { label: 'Aprovado', cls: 'bg-sky-500/15 text-sky-400' },
+  ordered: { label: 'Pedido Realizado', cls: 'bg-sky-500/15 text-sky-400' },
+  received: { label: 'Recebido / Baixado', cls: 'bg-emerald-500/15 text-emerald-400' },
+  cancelled: { label: 'Cancelado', cls: 'bg-rose-500/15 text-rose-400' }
+};
 
 const STATUS_LABELS: Record<PurchaseRequisitionStatus, string> = {
   pending: 'Pendente',
@@ -56,6 +67,7 @@ export function RequisitionsPage({ onConvertedToPo }: RequisitionsPageProps) {
 
   const catalogMap = useMemo(() => new Map(catalogItems.map((c) => [c.id, c])), [catalogItems]);
   const costCenterMap = useMemo(() => new Map(costCenters.map((c) => [c.id, c])), [costCenters]);
+  const poById = useMemo(() => new Map(purchaseOrders.map((p) => [p.id, p])), [purchaseOrders]);
 
   const filtered = useMemo(() => {
     if (statusFilter === 'all') return purchaseRequisitions;
@@ -141,8 +153,15 @@ export function RequisitionsPage({ onConvertedToPo }: RequisitionsPageProps) {
       installmentsCount: 1,
       expectedDeliveryDate: req.neededByDate,
       costCenterId: req.costCenterId || null,
+      requisitionId: req.id,
       notes: `Origem: ${req.code} (${req.requester})${req.justification ? ` — ${req.justification}` : ''}`,
       createdBy: user?.email || req.requester,
+      auditTrail: appendPurchaseAuditEvent(undefined, {
+        step: 'quotation',
+        action: `Convertido da Requisição ${req.code}`,
+        actor: user?.email || req.requester,
+        details: `${req.quantity}x ${item?.name || req.title}`
+      }),
       createdAt: now,
       updatedAt: now
     };
@@ -311,6 +330,35 @@ export function RequisitionsPage({ onConvertedToPo }: RequisitionsPageProps) {
                       >
                         {STATUS_LABELS[req.status]}
                       </span>
+                      {req.status === 'converted' &&
+                        req.purchaseOrderId &&
+                        (() => {
+                          const linkedPo = poById.get(req.purchaseOrderId);
+                          if (!linkedPo) return null;
+                          const stage = PO_STAGE_META[linkedPo.status];
+                          return (
+                            <div className="mt-1.5 space-y-0.5">
+                              <span
+                                className={`inline-flex px-2.5 py-0.5 rounded-full font-semibold ${stage.cls}`}
+                              >
+                                {linkedPo.code}: {stage.label}
+                              </span>
+                              {linkedPo.status === 'cancelled' && linkedPo.cancellationReason && (
+                                <div className="text-rose-400">
+                                  Cancelado por {linkedPo.cancelledBy || '—'}:{' '}
+                                  {linkedPo.cancellationReason}
+                                </div>
+                              )}
+                              {(linkedPo.trackingCodes?.length || 0) > 0 &&
+                                linkedPo.status !== 'cancelled' && (
+                                  <div className="text-cyan-400">
+                                    {linkedPo.trackingCodes?.length} rastreio(s) · Prev:{' '}
+                                    {formatDateBR(linkedPo.expectedDeliveryDate)}
+                                  </div>
+                                )}
+                            </div>
+                          );
+                        })()}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center justify-end gap-2">
