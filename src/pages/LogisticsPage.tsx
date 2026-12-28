@@ -20,10 +20,14 @@ import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  clonePassengersForDailyTrip,
   computeChecklistIntelligence,
   computeLogisticsMetrics,
   computePredictedMaintenances,
-  normalizePlate
+  normalizePlate,
+  resolvePassengerPaymentStatus,
+  summarizeRoutePayments,
+  validatePassengerRouteEligibility
 } from '../lib/logistics';
 import { buildFormattedDocumentHtml, openFormattedPdfWindow } from '../lib/pdfDocument';
 import { formatBRL, formatDateBR, parseBRLInput, todayISO } from '../lib/format';
@@ -31,6 +35,7 @@ import { Modal } from '../components/Modal';
 import type {
   Employee,
   MaintenanceKind,
+  RoutePassenger,
   RoutePurpose,
   TrafficFineStatus,
   Vehicle,
@@ -47,6 +52,8 @@ type LogisticsTab = 'vehicles' | 'maintenances' | 'routes' | 'fuel' | 'fines';
 const VEHICLE_TYPE_LABELS: Record<VehicleType, string> = {
   carro: 'Carro',
   van: 'Van / Furgão',
+  micro_onibus: 'Micro-ônibus',
+  onibus: 'Ônibus',
   caminhao: 'Caminhão',
   moto: 'Moto',
   utilitario: 'Utilitário'
@@ -63,7 +70,9 @@ const PURPOSE_LABELS: Record<RoutePurpose, string> = {
   entrega: 'Entrega',
   visita_tecnica: 'Visita Técnica',
   coleta: 'Coleta',
-  administrativo: 'Administrativo'
+  administrativo: 'Administrativo',
+  escolar: 'Escolar (Crianças)',
+  excursao_fretamento: 'Excursão / Fretamento'
 };
 
 export function LogisticsPage() {
@@ -76,6 +85,7 @@ export function LogisticsPage() {
     vehicleRoutes,
     fuelLogs,
     trafficFines,
+    transactions,
     employees,
     partners,
     workOrders,
@@ -175,6 +185,11 @@ export function LogisticsPage() {
   const [vIpva, setVIpva] = useState('');
   const [vInsurance, setVInsurance] = useState('');
   const [vInsuranceCo, setVInsuranceCo] = useState('');
+  const [vCapacity, setVCapacity] = useState('');
+  const [vSchoolInsp, setVSchoolInsp] = useState('');
+  const [vTachograph, setVTachograph] = useState('');
+  const [vAntt, setVAntt] = useState('');
+  const [vAppIns, setVAppIns] = useState('');
 
   // Modal: Maintenance Plan
   const [planModalVehicle, setPlanModalVehicle] = useState<Vehicle | null>(null);
@@ -210,7 +225,19 @@ export function LogisticsPage() {
   const [rOrigin, setROrigin] = useState('Matriz');
   const [rDestination, setRDestination] = useState('');
   const [rPurpose, setRPurpose] = useState<RoutePurpose>('entrega');
+  const [rMonitorName, setRMonitorName] = useState('');
+  const [rIsRecurringTemplate, setRIsRecurringTemplate] = useState(false);
   const [rWorkOrderId, setRWorkOrderId] = useState('');
+
+  // Modal: Manifesto de Passageiros / Embarque
+  const [manifestRouteId, setManifestRouteId] = useState<string | null>(null);
+  const [pName, setPName] = useState('');
+  const [pDoc, setPDoc] = useState('');
+  const [pSeat, setPSeat] = useState('');
+  const [pFeeInput, setPFeeInput] = useState('350,00');
+  const [pIsMinor, setPIsMinor] = useState(false);
+  const [pGuardianName, setPGuardianName] = useState('');
+  const [pGuardianPhone, setPGuardianPhone] = useState('');
   const [rFieldVisitId, setRFieldVisitId] = useState('');
   const [rPartnerId, setRPartnerId] = useState('');
   const [rOverrideReason, setROverrideReason] = useState('');
@@ -247,6 +274,9 @@ export function LogisticsPage() {
   const [dCode, setDCode] = useState('');
   const [dCnhCat, setDCnhCat] = useState('B');
   const [dCnhExp, setDCnhExp] = useState('');
+  const [dCnhEar, setDCnhEar] = useState(false);
+  const [dSchoolCourse, setDSchoolCourse] = useState('');
+  const [dPassengerCourse, setDPassengerCourse] = useState('');
 
   const activeDrivers = useMemo(
     () => employees.filter((e) => e.active),
@@ -287,6 +317,11 @@ export function LogisticsPage() {
     setVIpva('');
     setVInsurance('');
     setVInsuranceCo('');
+    setVCapacity('');
+    setVSchoolInsp('');
+    setVTachograph('');
+    setVAntt('');
+    setVAppIns('');
     setVehicleModalOpen(true);
   };
 
@@ -304,6 +339,11 @@ export function LogisticsPage() {
     setVIpva(v.ipvaExpiresAt || '');
     setVInsurance(v.insuranceExpiresAt || '');
     setVInsuranceCo(v.insuranceCompany || '');
+    setVCapacity(v.passengerCapacity ? String(v.passengerCapacity) : '');
+    setVSchoolInsp(v.schoolInspectionExpiresAt || '');
+    setVTachograph(v.tachographExpiresAt || '');
+    setVAntt(v.anttLicenseExpiresAt || '');
+    setVAppIns(v.appInsuranceExpiresAt || '');
     setVehicleModalOpen(true);
   };
 
@@ -321,12 +361,17 @@ export function LogisticsPage() {
       type: vType,
       fuelType: vFuel,
       odometerKm: Math.max(0, Math.round(Number(vOdometer) || 0)),
+      passengerCapacity: vCapacity ? Math.max(1, Math.round(Number(vCapacity) || 0)) : undefined,
       status: editingVehicle?.status || 'available',
       costCenterId: vCostCenterId || null,
       crlvExpiresAt: vCrlv || undefined,
       ipvaExpiresAt: vIpva || undefined,
       insuranceExpiresAt: vInsurance || undefined,
       insuranceCompany: vInsuranceCo.trim() || undefined,
+      schoolInspectionExpiresAt: vSchoolInsp || undefined,
+      tachographExpiresAt: vTachograph || undefined,
+      anttLicenseExpiresAt: vAntt || undefined,
+      appInsuranceExpiresAt: vAppIns || undefined,
       active: editingVehicle ? editingVehicle.active : true,
       updatedAt: now
     };
@@ -530,8 +575,18 @@ export function LogisticsPage() {
     if (latestRouteChecklist?.overallStatus === 'blocked') {
       reasons.push('Último checklist do veículo está BLOQUEADO por defeito crítico');
     }
+    if (selectedRouteVehicle && selectedRouteDriver) {
+      reasons.push(
+        ...validatePassengerRouteEligibility({
+          vehicle: selectedRouteVehicle,
+          driver: selectedRouteDriver,
+          purpose: rPurpose,
+          today
+        })
+      );
+    }
     return reasons;
-  }, [selectedRouteDriver, latestRouteChecklist, today]);
+  }, [selectedRouteDriver, selectedRouteVehicle, latestRouteChecklist, rPurpose, today]);
 
   const handleStartRoute = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -547,10 +602,13 @@ export function LogisticsPage() {
         vehicleId: selectedRouteVehicle.id,
         driverEmployeeId: selectedRouteDriver.id,
         driverName: selectedRouteDriver.name,
+        monitorName: rMonitorName.trim() || undefined,
+        isRecurringTemplate: rIsRecurringTemplate,
         checklistId: latestRouteChecklist?.id || null,
         origin: rOrigin.trim() || 'Matriz',
         destination: rDestination.trim(),
         purpose: rPurpose,
+        passengers: [],
         workOrderId: rWorkOrderId || null,
         fieldVisitId: rFieldVisitId || null,
         partnerId: rPartnerId || null,
@@ -624,25 +682,41 @@ export function LogisticsPage() {
           value: vehicle ? `${vehicle.code} (${vehicle.plate}) — ${vehicle.model}` : '—'
         },
         { label: 'Motorista', value: route.driverName },
+        ...(route.monitorName ? [{ label: 'Monitor / Guia', value: route.monitorName }] : []),
         { label: 'Origem → Destino', value: `${route.origin} → ${route.destination}` },
         { label: 'Cliente', value: partner?.name || 'Uso Interno' }
       ],
-      columns: ['Item de Conferência', 'Registro'],
-      rows: [
-        ['Hodômetro Saída', `${route.startOdometerKm.toLocaleString('pt-BR')} km`],
-        [
-          'Hodômetro Chegada',
-          route.endOdometerKm ? `${route.endOdometerKm.toLocaleString('pt-BR')} km` : 'Em percurso'
-        ],
-        [
-          'Distância Percorrida',
-          route.distanceKm !== undefined ? `${route.distanceKm.toLocaleString('pt-BR')} km` : '—'
-        ],
-        [
-          'Checklist Pré-Viagem',
-          checklist ? checklist.overallStatus.toUpperCase() : 'Não vinculado'
-        ]
-      ],
+      columns:
+        route.passengers && route.passengers.length > 0
+          ? ['Poltrona', 'Passageiro / Criança', 'Documento / Responsável', 'Embarque Ida / Volta']
+          : ['Item de Conferência', 'Registro'],
+      rows:
+        route.passengers && route.passengers.length > 0
+          ? route.passengers.map((p) => [
+              p.seatNumber || '—',
+              p.name,
+              p.isMinor
+                ? `Menor • Resp: ${p.guardianName || '—'} (${p.guardianPhone || '—'})`
+                : p.document || '—',
+              `Ida: ${p.boardedOutbound ? 'OK' : 'Pend.'} / Volta: ${p.boardedReturn ? 'OK' : 'Pend.'}`
+            ])
+          : [
+              ['Hodômetro Saída', `${route.startOdometerKm.toLocaleString('pt-BR')} km`],
+              [
+                'Hodômetro Chegada',
+                route.endOdometerKm
+                  ? `${route.endOdometerKm.toLocaleString('pt-BR')} km`
+                  : 'Em percurso'
+              ],
+              [
+                'Distância Percorrida',
+                route.distanceKm !== undefined ? `${route.distanceKm.toLocaleString('pt-BR')} km` : '—'
+              ],
+              [
+                'Checklist Pré-Viagem',
+                checklist ? checklist.overallStatus.toUpperCase() : 'Não vinculado'
+              ]
+            ],
       totals: [
         {
           label: 'Status do Percurso',
@@ -744,10 +818,182 @@ export function LogisticsPage() {
       driverCode: dCode.trim() ? dCode.trim().toUpperCase() : undefined,
       cnhCategory: dCnhCat.trim() ? dCnhCat.trim().toUpperCase() : undefined,
       cnhExpiresAt: dCnhExp || undefined,
+      cnhEar: dCnhEar,
+      schoolCourseExpiresAt: dSchoolCourse || undefined,
+      passengerCourseExpiresAt: dPassengerCourse || undefined,
       updatedAt: new Date().toISOString()
     });
     setEditingDriver(null);
     setFeedback(`Dados de motorista de ${editingDriver.name} atualizados.`);
+  };
+
+  const manifestRoute = useMemo(
+    () => vehicleRoutes.find((r) => r.id === manifestRouteId) || null,
+    [vehicleRoutes, manifestRouteId]
+  );
+
+  const handleAddPassenger = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manifestRoute || !pName.trim()) return;
+    const v = vehicles.find((item) => item.id === manifestRoute.vehicleId);
+    const currentList = manifestRoute.passengers || [];
+    if (v?.passengerCapacity && currentList.length >= v.passengerCapacity) {
+      setFeedback(`Lotação máxima atingida (${v.passengerCapacity} assentos).`);
+      return;
+    }
+    const nextPassenger: RoutePassenger = {
+      id: crypto.randomUUID(),
+      name: pName.trim(),
+      document: pDoc.trim() || undefined,
+      seatNumber: pSeat.trim() || undefined,
+      isMinor: pIsMinor,
+      guardianName: pIsMinor ? pGuardianName.trim() || undefined : undefined,
+      guardianPhone: pIsMinor ? pGuardianPhone.trim() || undefined : undefined,
+      feeCents: parseBRLInput(pFeeInput) || undefined,
+      paymentStatus: 'pending',
+      boardedOutbound: false,
+      disembarkedOutbound: false,
+      boardedReturn: false,
+      disembarkedReturn: false
+    };
+    await db.vehicleRoutes.update(manifestRoute.id, {
+      passengers: [...currentList, nextPassenger],
+      updatedAt: new Date().toISOString()
+    });
+    setPName('');
+    setPDoc('');
+    setPSeat('');
+    setPIsMinor(false);
+    setPGuardianName('');
+    setPGuardianPhone('');
+  };
+
+  const togglePassengerFlag = async (
+    passengerId: string,
+    field: 'boardedOutbound' | 'disembarkedOutbound' | 'boardedReturn' | 'disembarkedReturn'
+  ) => {
+    if (!manifestRoute) return;
+    const updated = (manifestRoute.passengers || []).map((p) =>
+      p.id === passengerId ? { ...p, [field]: !p[field] } : p
+    );
+    await db.vehicleRoutes.update(manifestRoute.id, {
+      passengers: updated,
+      updatedAt: new Date().toISOString()
+    });
+  };
+
+  const handleRemovePassenger = async (passengerId: string) => {
+    if (!manifestRoute) return;
+    const updated = (manifestRoute.passengers || []).filter((p) => p.id !== passengerId);
+    await db.vehicleRoutes.update(manifestRoute.id, {
+      passengers: updated,
+      updatedAt: new Date().toISOString()
+    });
+  };
+
+  const handleGenerateDailyTrip = async (templateRoute: VehicleRoute) => {
+    const v = vehicles.find((item) => item.id === templateRoute.vehicleId);
+    if (!v) return;
+    const now = new Date().toISOString();
+    const code = nextCode('ROT', vehicleRoutes);
+    const newId = crypto.randomUUID();
+    await db.transaction('rw', [db.vehicleRoutes, db.vehicles], async () => {
+      await db.vehicleRoutes.put({
+        id: newId,
+        code,
+        vehicleId: templateRoute.vehicleId,
+        driverEmployeeId: templateRoute.driverEmployeeId,
+        driverName: templateRoute.driverName,
+        monitorName: templateRoute.monitorName,
+        templateRouteId: templateRoute.id,
+        isRecurringTemplate: false,
+        origin: templateRoute.origin,
+        destination: templateRoute.destination,
+        purpose: templateRoute.purpose,
+        passengers: clonePassengersForDailyTrip(templateRoute.passengers),
+        status: 'in_progress',
+        startOdometerKm: v.odometerKm,
+        startedAt: now,
+        notes: `Gerado da turma fixa ${templateRoute.code}`,
+        createdAt: now,
+        updatedAt: now
+      });
+      await db.vehicles.update(v.id, { status: 'in_route', updatedAt: now });
+    });
+    setManifestRouteId(newId);
+    setFeedback(
+      `Viagem do dia ${code} criada com ${templateRoute.passengers?.length || 0} passageiro(s) pré-carregados.`
+    );
+  };
+
+  const handleGeneratePassengerCharges = async () => {
+    if (!manifestRoute) return;
+    const list = manifestRoute.passengers || [];
+    const pendingToCharge = list.filter((p) => (p.feeCents || 0) > 0 && !p.transactionId);
+    if (pendingToCharge.length === 0) {
+      setFeedback('Todos os passageiros com valor já possuem cobrança gerada no Financeiro.');
+      return;
+    }
+    const now = new Date().toISOString();
+    const accountId = accounts[0]?.id || 'acc-principal';
+    const incCatId = categories.find((c) => c.type === 'income')?.id || '';
+    const v = vehicles.find((item) => item.id === manifestRoute.vehicleId);
+
+    const txByPassengerId = new Map<string, string>();
+    await db.transaction('rw', [db.transactions, db.vehicleRoutes], async () => {
+      for (const p of pendingToCharge) {
+        const txId = crypto.randomUUID();
+        txByPassengerId.set(p.id, txId);
+        await db.transactions.put({
+          id: txId,
+          type: 'income',
+          status: 'pending',
+          description: `${PURPOSE_LABELS[manifestRoute.purpose]} (${manifestRoute.code}) — ${p.name}`,
+          amountCents: p.feeCents || 0,
+          competenceDate: today,
+          dueDate: today,
+          settledDate: null,
+          accountId,
+          categoryId: incCatId,
+          costCenterId: v?.costCenterId || 'cc-operacoes',
+          createdAt: now,
+          updatedAt: now
+        });
+      }
+      const updated = list.map((p) =>
+        txByPassengerId.has(p.id)
+          ? { ...p, transactionId: txByPassengerId.get(p.id)!, paymentStatus: 'pending' as const }
+          : p
+      );
+      await db.vehicleRoutes.update(manifestRoute.id, {
+        passengers: updated,
+        updatedAt: now
+      });
+    });
+    setFeedback(`${pendingToCharge.length} cobrança(s) gerada(s) no Financeiro!`);
+  };
+
+  const handleMarkPassengerPaid = async (passengerId: string) => {
+    if (!manifestRoute) return;
+    const now = new Date().toISOString();
+    const target = (manifestRoute.passengers || []).find((p) => p.id === passengerId);
+    if (!target) return;
+    await db.transaction('rw', [db.transactions, db.vehicleRoutes], async () => {
+      if (target.transactionId) {
+        await db.transactions.update(target.transactionId, {
+          status: 'settled',
+          settledDate: today,
+          updatedAt: now
+        });
+      }
+      const updated = (manifestRoute.passengers || []).map((p) =>
+        p.id === passengerId ? { ...p, paymentStatus: 'paid' as const } : p
+      );
+      await db.vehicleRoutes.update(manifestRoute.id, {
+        passengers: updated,
+        updatedAt: now
+      });
+    });
   };
 
   return (
@@ -1252,24 +1498,53 @@ export function LogisticsPage() {
                           >
                             {r.status === 'completed' ? 'Concluído' : 'Em Percurso'}
                           </span>
+                          {r.isRecurringTemplate && (
+                            <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-400 text-base font-semibold">
+                              Turma Fixa
+                            </span>
+                          )}
                         </div>
                         <p className="text-base text-secondary-theme">
                           Veículo: {v ? `${v.plate} (${v.model})` : '—'} • Motorista:{' '}
-                          <strong>{r.driverName}</strong> • {PURPOSE_LABELS[r.purpose]} • Saída:{' '}
+                          <strong>{r.driverName}</strong>
+                          {r.monitorName && ` • Monitor: ${r.monitorName}`} •{' '}
+                          {PURPOSE_LABELS[r.purpose]} • Saída:{' '}
                           {r.startOdometerKm.toLocaleString('pt-BR')} km
                           {r.endOdometerKm !== undefined &&
                             ` → Chegada: ${r.endOdometerKm.toLocaleString('pt-BR')} km (${r.distanceKm} km)`}
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {r.isRecurringTemplate && (
+                          <button
+                            type="button"
+                            onClick={() => void handleGenerateDailyTrip(r)}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 text-slate-950 font-semibold text-base"
+                          >
+                            <Plus className="w-4 h-4" />
+                            Gerar Viagem de Hoje
+                          </button>
+                        )}
+                        {(r.purpose === 'escolar' ||
+                          r.purpose === 'excursao_fretamento' ||
+                          (r.passengers && r.passengers.length > 0)) && (
+                          <button
+                            type="button"
+                            onClick={() => setManifestRouteId(r.id)}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-500/15 text-cyan-400 font-semibold text-base"
+                          >
+                            Passageiros ({r.passengers?.length || 0}
+                            {v?.passengerCapacity ? `/${v.passengerCapacity}` : ''})
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handlePrintRomaneio(r)}
                           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl surface-card text-secondary-theme hover:text-primary-theme text-base"
                         >
                           <Printer className="w-4 h-4" />
-                          Romaneio PDF
+                          {r.passengers && r.passengers.length > 0 ? 'Manifesto PDF' : 'Romaneio PDF'}
                         </button>
                         {r.status === 'in_progress' && (
                           <button
@@ -1487,6 +1762,9 @@ export function LogisticsPage() {
                           setDCode(emp.driverCode || '');
                           setDCnhCat(emp.cnhCategory || 'B');
                           setDCnhExp(emp.cnhExpiresAt || '');
+                          setDCnhEar(Boolean(emp.cnhEar));
+                          setDSchoolCourse(emp.schoolCourseExpiresAt || '');
+                          setDPassengerCourse(emp.passengerCourseExpiresAt || '');
                         }}
                         className="px-3 py-1 rounded-lg surface-card text-cyan-400 font-semibold"
                       >
@@ -1683,6 +1961,53 @@ export function LogisticsPage() {
                 type="text"
                 value={vInsuranceCo}
                 onChange={(e) => setVInsuranceCo(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Capacidade (Assentos)</label>
+              <input
+                type="number"
+                min={1}
+                value={vCapacity}
+                onChange={(e) => setVCapacity(e.target.value)}
+                placeholder="Ex.: 15, 28, 46"
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Vistoria Escolar</label>
+              <input
+                type="date"
+                value={vSchoolInsp}
+                onChange={(e) => setVSchoolInsp(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Aferição Tacógrafo</label>
+              <input
+                type="date"
+                value={vTachograph}
+                onChange={(e) => setVTachograph(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">ANTT / EMTU (Fretamento)</label>
+              <input
+                type="date"
+                value={vAntt}
+                onChange={(e) => setVAntt(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Seguro APP Passageiros</label>
+              <input
+                type="date"
+                value={vAppIns}
+                onChange={(e) => setVAppIns(e.target.value)}
                 className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
               />
             </div>
@@ -2111,6 +2436,27 @@ export function LogisticsPage() {
           )}
 
           <div>
+            <label className="block text-secondary-theme mb-1">Monitor / Guia (Escolar / Excursão)</label>
+            <input
+              type="text"
+              value={rMonitorName}
+              onChange={(e) => setRMonitorName(e.target.value)}
+              placeholder="Opcional: nome do monitor ou guia da viagem"
+              className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+            />
+          </div>
+
+          <label className="flex items-center gap-2 text-primary-theme cursor-pointer">
+            <input
+              type="checkbox"
+              checked={rIsRecurringTemplate}
+              onChange={(e) => setRIsRecurringTemplate(e.target.checked)}
+              className="rounded"
+            />
+            Salvar como Turma / Rota Fixa Recorrente (para gerar viagem diária em 1 clique)
+          </label>
+
+          <div>
             <label className="block text-secondary-theme mb-1">Observações</label>
             <input
               type="text"
@@ -2447,6 +2793,35 @@ export function LogisticsPage() {
               />
             </div>
           </div>
+          <label className="flex items-center gap-2 text-primary-theme cursor-pointer">
+            <input
+              type="checkbox"
+              checked={dCnhEar}
+              onChange={(e) => setDCnhEar(e.target.checked)}
+              className="rounded"
+            />
+            CNH com EAR (Exerce Atividade Remunerada)
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-secondary-theme mb-1">Venc. Curso Escolar</label>
+              <input
+                type="date"
+                value={dSchoolCourse}
+                onChange={(e) => setDSchoolCourse(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Venc. Curso Passageiros</label>
+              <input
+                type="date"
+                value={dPassengerCourse}
+                onChange={(e) => setDPassengerCourse(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+          </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -2554,6 +2929,218 @@ export function LogisticsPage() {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* MODAL: Manifesto de Passageiros & Embarque (Ida/Volta) */}
+      <Modal
+        open={Boolean(manifestRoute)}
+        onClose={() => setManifestRouteId(null)}
+        title={`Manifesto & Embarque — ${manifestRoute?.code || ''}`}
+      >
+        {manifestRoute && (() => {
+          const v = vehicles.find((item) => item.id === manifestRoute.vehicleId);
+          const list = manifestRoute.passengers || [];
+          const paySummary = summarizeRoutePayments(list, transactions, today);
+          return (
+            <div className="space-y-4 text-base">
+              <div className="surface-elevated rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-primary-theme">
+                    {manifestRoute.origin} → {manifestRoute.destination}
+                  </p>
+                  <p className="text-secondary-theme">
+                    Lotação: {list.length}
+                    {v?.passengerCapacity ? ` / ${v.passengerCapacity} assentos` : ' passageiro(s)'}
+                    {manifestRoute.monitorName && ` • Monitor: ${manifestRoute.monitorName}`}
+                  </p>
+                  <p className="text-emerald-400 font-semibold mt-0.5">
+                    Arrecadado: {formatBRL(paySummary.totalPaidCents)} / Previsto:{' '}
+                    {formatBRL(paySummary.totalExpectedCents)} ({paySummary.paidCount} pago(s),{' '}
+                    {paySummary.pendingCount} pend., {paySummary.overdueCount} venc.)
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleGeneratePassengerCharges()}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-semibold"
+                  >
+                    Gerar Cobranças no Financeiro
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePrintRomaneio(manifestRoute)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 text-cyan-400 font-semibold"
+                  >
+                    <Printer className="w-4 h-4" />
+                    Manifesto PDF
+                  </button>
+                </div>
+              </div>
+
+              <form onSubmit={(e) => void handleAddPassenger(e)} className="surface-elevated rounded-xl p-3 space-y-2.5">
+                <p className="font-semibold text-primary-theme">Adicionar Passageiro / Criança</p>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                  <input
+                    required
+                    type="text"
+                    value={pName}
+                    onChange={(e) => setPName(e.target.value)}
+                    placeholder="Nome completo *"
+                    className="surface-card rounded-lg px-3 py-1.5 text-primary-theme"
+                  />
+                  <input
+                    type="text"
+                    value={pDoc}
+                    onChange={(e) => setPDoc(e.target.value)}
+                    placeholder="RG / CPF / Certidão"
+                    className="surface-card rounded-lg px-3 py-1.5 text-primary-theme"
+                  />
+                  <input
+                    type="text"
+                    value={pSeat}
+                    onChange={(e) => setPSeat(e.target.value)}
+                    placeholder="Poltrona (ex: 04)"
+                    className="surface-card rounded-lg px-3 py-1.5 text-primary-theme"
+                  />
+                  <input
+                    type="text"
+                    value={pFeeInput}
+                    onChange={(e) => setPFeeInput(e.target.value)}
+                    placeholder="Valor R$ (350,00)"
+                    className="surface-card rounded-lg px-3 py-1.5 text-primary-theme"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-primary-theme cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={pIsMinor}
+                    onChange={(e) => setPIsMinor(e.target.checked)}
+                    className="rounded"
+                  />
+                  Menor de idade / Aluno (informar responsável)
+                </label>
+                {pIsMinor && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={pGuardianName}
+                      onChange={(e) => setPGuardianName(e.target.value)}
+                      placeholder="Nome do Responsável"
+                      className="surface-card rounded-lg px-3 py-1.5 text-primary-theme"
+                    />
+                    <input
+                      type="text"
+                      value={pGuardianPhone}
+                      onChange={(e) => setPGuardianPhone(e.target.value)}
+                      placeholder="Telefone / WhatsApp Responsável"
+                      className="surface-card rounded-lg px-3 py-1.5 text-primary-theme"
+                    />
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-semibold"
+                >
+                  + Adicionar na Lista
+                </button>
+              </form>
+
+              <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                {list.length === 0 ? (
+                  <p className="text-muted-theme">Nenhum passageiro adicionado ainda.</p>
+                ) : (
+                  list.map((p) => {
+                    const payStatus = resolvePassengerPaymentStatus(p, transactions, today);
+                    return (
+                    <div
+                      key={p.id}
+                      className="surface-elevated rounded-xl p-3 flex flex-col gap-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          {p.seatNumber && (
+                            <span className="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-400 font-mono mr-2">
+                              Poltrona {p.seatNumber}
+                            </span>
+                          )}
+                          <span className="font-semibold text-primary-theme">{p.name}</span>
+                          {p.document && (
+                            <span className="text-muted-theme ml-2">({p.document})</span>
+                          )}
+                          {p.feeCents && p.feeCents > 0 && (
+                            <span className="ml-2 font-semibold text-primary-theme">
+                              • {formatBRL(p.feeCents)}
+                            </span>
+                          )}
+                          <span
+                            className={`ml-2 px-2 py-0.5 rounded-lg font-semibold ${
+                              payStatus === 'paid'
+                                ? 'bg-emerald-500/20 text-emerald-400'
+                                : payStatus === 'overdue'
+                                  ? 'bg-rose-500/20 text-rose-400'
+                                  : 'bg-amber-500/20 text-amber-400'
+                            }`}
+                          >
+                            {payStatus === 'paid'
+                              ? 'Pago'
+                              : payStatus === 'overdue'
+                                ? 'Vencido'
+                                : 'Pendente'}
+                          </span>
+                          {p.isMinor && (
+                            <p className="text-amber-300 mt-0.5">
+                              Menor • Resp.: {p.guardianName || '—'} ({p.guardianPhone || '—'})
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {payStatus !== 'paid' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleMarkPassengerPaid(p.id)}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-semibold"
+                            >
+                              Dar Baixa Pago
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void handleRemovePassenger(p.id)}
+                            className="text-rose-400 font-semibold"
+                          >
+                            Remover
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-3 text-base">
+                        {(
+                          [
+                            ['boardedOutbound', 'Embarcou Ida'],
+                            ['disembarkedOutbound', 'Desembarcou Ida'],
+                            ['boardedReturn', 'Embarcou Volta'],
+                            ['disembarkedReturn', 'Desembarcou Volta']
+                          ] as const
+                        ).map(([field, label]) => (
+                          <label key={field} className="flex items-center gap-1.5 cursor-pointer text-secondary-theme">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(p[field])}
+                              onChange={() => void togglePassengerFlag(p.id, field)}
+                              className="rounded"
+                            />
+                            {label}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
     </div>
   );

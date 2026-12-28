@@ -93,6 +93,9 @@ export function PeoplePage() {
   const [driverCode, setDriverCode] = useState('');
   const [cnhCategory, setCnhCategory] = useState('');
   const [cnhExpiresAt, setCnhExpiresAt] = useState('');
+  const [cnhEar, setCnhEar] = useState(false);
+  const [schoolCourseExpiresAt, setSchoolCourseExpiresAt] = useState('');
+  const [passengerCourseExpiresAt, setPassengerCourseExpiresAt] = useState('');
 
   // Termination Modal
   const [terminatingEmp, setTerminatingEmp] = useState<Employee | null>(null);
@@ -158,6 +161,9 @@ export function PeoplePage() {
     setDriverCode('');
     setCnhCategory('');
     setCnhExpiresAt('');
+    setCnhEar(false);
+    setSchoolCourseExpiresAt('');
+    setPassengerCourseExpiresAt('');
     setModalOpen(true);
   };
 
@@ -181,6 +187,9 @@ export function PeoplePage() {
     setDriverCode(emp.driverCode || '');
     setCnhCategory(emp.cnhCategory || '');
     setCnhExpiresAt(emp.cnhExpiresAt || '');
+    setCnhEar(Boolean(emp.cnhEar));
+    setSchoolCourseExpiresAt(emp.schoolCourseExpiresAt || '');
+    setPassengerCourseExpiresAt(emp.passengerCourseExpiresAt || '');
     setModalOpen(true);
   };
 
@@ -226,6 +235,9 @@ export function PeoplePage() {
       driverCode: driverCode.trim() ? driverCode.trim().toUpperCase() : undefined,
       cnhCategory: cnhCategory.trim() ? cnhCategory.trim().toUpperCase() : undefined,
       cnhExpiresAt: cnhExpiresAt || undefined,
+      cnhEar,
+      schoolCourseExpiresAt: schoolCourseExpiresAt || undefined,
+      passengerCourseExpiresAt: passengerCourseExpiresAt || undefined,
       active: editingEmp ? editingEmp.active : true,
       updatedAt: now
     };
@@ -798,6 +810,36 @@ export function PeoplePage() {
                 type="date"
                 value={cnhExpiresAt}
                 onChange={(e) => setCnhExpiresAt(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+            <label className="flex items-center gap-2 text-primary-theme cursor-pointer pb-2">
+              <input
+                type="checkbox"
+                checked={cnhEar}
+                onChange={(e) => setCnhEar(e.target.checked)}
+                className="rounded"
+              />
+              CNH com EAR (Passageiros)
+            </label>
+            <div>
+              <label className="block text-secondary-theme mb-1">Venc. Curso Escolar</label>
+              <input
+                type="date"
+                value={schoolCourseExpiresAt}
+                onChange={(e) => setSchoolCourseExpiresAt(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Venc. Curso Passageiros</label>
+              <input
+                type="date"
+                value={passengerCourseExpiresAt}
+                onChange={(e) => setPassengerCourseExpiresAt(e.target.value)}
                 className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
               />
             </div>

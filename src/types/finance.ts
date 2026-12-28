@@ -711,6 +711,9 @@ export interface Employee {
   cnhNumber?: string;
   cnhCategory?: string; // A, B, AB, C, D, E
   cnhExpiresAt?: string; // YYYY-MM-DD
+  cnhEar?: boolean; // Exerce Atividade Remunerada
+  schoolCourseExpiresAt?: string; // YYYY-MM-DD (Curso Transporte Escolar)
+  passengerCourseExpiresAt?: string; // YYYY-MM-DD (Curso Transporte Coletivo)
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -1000,7 +1003,14 @@ export interface BoletoRecord {
   updatedAt: string;
 }
 
-export type VehicleType = 'carro' | 'van' | 'caminhao' | 'moto' | 'utilitario';
+export type VehicleType =
+  | 'carro'
+  | 'van'
+  | 'micro_onibus'
+  | 'onibus'
+  | 'caminhao'
+  | 'moto'
+  | 'utilitario';
 export type VehicleFuelType = 'flex' | 'gasolina' | 'etanol' | 'diesel' | 'eletrico';
 export type VehicleStatus = 'available' | 'in_route' | 'maintenance' | 'inactive';
 
@@ -1014,12 +1024,17 @@ export interface Vehicle {
   type: VehicleType;
   fuelType: VehicleFuelType;
   odometerKm: number;
+  passengerCapacity?: number;
   status: VehicleStatus;
   costCenterId?: string | null;
   crlvExpiresAt?: string; // YYYY-MM-DD
   ipvaExpiresAt?: string; // YYYY-MM-DD
   insuranceExpiresAt?: string; // YYYY-MM-DD
   insuranceCompany?: string;
+  schoolInspectionExpiresAt?: string; // YYYY-MM-DD (Vistoria semestral escolar)
+  tachographExpiresAt?: string; // YYYY-MM-DD (Aferição INMETRO)
+  anttLicenseExpiresAt?: string; // YYYY-MM-DD (Fretamento ANTT/EMTU)
+  appInsuranceExpiresAt?: string; // YYYY-MM-DD (Seguro APP Passageiros)
   notes?: string;
   active: boolean;
   createdAt: string;
@@ -1091,8 +1106,32 @@ export interface VehicleChecklist {
   createdAt: string;
 }
 
-export type RoutePurpose = 'entrega' | 'visita_tecnica' | 'coleta' | 'administrativo';
+export type RoutePurpose =
+  | 'entrega'
+  | 'visita_tecnica'
+  | 'coleta'
+  | 'administrativo'
+  | 'escolar'
+  | 'excursao_fretamento';
 export type RouteStatus = 'planned' | 'in_progress' | 'completed' | 'cancelled';
+
+export interface RoutePassenger {
+  id: string;
+  name: string;
+  document?: string;
+  seatNumber?: string;
+  isMinor?: boolean;
+  guardianName?: string;
+  guardianPhone?: string;
+  specialNotes?: string;
+  feeCents?: number;
+  paymentStatus?: 'pending' | 'paid' | 'overdue';
+  transactionId?: string | null;
+  boardedOutbound?: boolean;
+  disembarkedOutbound?: boolean;
+  boardedReturn?: boolean;
+  disembarkedReturn?: boolean;
+}
 
 export interface VehicleRoute {
   id: string;
@@ -1100,10 +1139,14 @@ export interface VehicleRoute {
   vehicleId: string;
   driverEmployeeId?: string | null;
   driverName: string;
+  monitorName?: string;
+  isRecurringTemplate?: boolean;
+  templateRouteId?: string | null;
   checklistId?: string | null;
   origin: string;
   destination: string;
   purpose: RoutePurpose;
+  passengers?: RoutePassenger[];
   workOrderId?: string | null;
   fieldVisitId?: string | null;
   partnerId?: string | null;

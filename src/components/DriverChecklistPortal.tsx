@@ -14,6 +14,7 @@ import {
   DEFAULT_CHECKLIST_ITEMS,
   evaluateChecklist,
   findRecurringAttentionForVehicle,
+  getChecklistTemplateForVehicle,
   hasDriverCheckedVehicleToday,
   normalizeDriverCode,
   normalizePlate
@@ -110,7 +111,7 @@ export function DriverChecklistPortal({ onBackToLogin }: DriverChecklistPortalPr
     setMatchedVehicle(foundVehicle);
     setMatchedDriver(foundDriver);
     setOdometerInput(String(foundVehicle.odometerKm));
-    setItems(DEFAULT_CHECKLIST_ITEMS.map((tpl) => ({ ...tpl, status: 'ok' })));
+    setItems(getChecklistTemplateForVehicle(foundVehicle).map((tpl) => ({ ...tpl, status: 'ok' })));
     setNotes('');
     setSubmittedResult(null);
   };
