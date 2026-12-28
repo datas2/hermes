@@ -1,13 +1,30 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Boxes, Package, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  Boxes,
+  ExternalLink,
+  Package,
+  Pencil,
+  Plus,
+  Trash2
+} from 'lucide-react';
 import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
-import { formatBRL, parseBRLInput } from '../lib/format';
+import { formatBRL, formatPercent, parseBRLInput } from '../lib/format';
 import { Modal } from '../components/Modal';
-import type { CatalogItemType } from '../types/finance';
+import type { CatalogItemType, CatalogRecurringFrequency } from '../types/finance';
+
+const FREQUENCY_LABELS: Record<CatalogRecurringFrequency, string> = {
+  diaria: 'Diária',
+  semanal: 'Semanal',
+  quinzenal: 'Quinzenal',
+  mensal: 'Mensal',
+  trimestral: 'Trimestral',
+  semestral: 'Semestral'
+};
 
 export function CatalogPage() {
-  const { catalogItems } = useFinanceData();
+  const { catalogItems, partners } = useFinanceData();
   const [typeFilter, setTypeFilter] = useState<'all' | CatalogItemType>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -15,13 +32,23 @@ export function CatalogPage() {
   // Form
   const [name, setName] = useState('');
   const [type, setType] = useState<CatalogItemType>('service');
+  const [recurringFrequency, setRecurringFrequency] =
+    useState<CatalogRecurringFrequency>('mensal');
   const [sku, setSku] = useState('');
   const [priceInput, setPriceInput] = useState('');
   const [costInput, setCostInput] = useState('0,00');
-  const [trackStock, setTrackStock] = useState(false);
+  const [supplierId, setSupplierId] = useState('');
+  const [productUrl, setProductUrl] = useState('');
+  const [trackStock, setTrackStock] = useState(true);
   const [stockQty, setStockQty] = useState(0);
   const [minStockQty, setMinStockQty] = useState(5);
   const [description, setDescription] = useState('');
+
+  const suppliers = useMemo(
+    () => partners.filter((p) => p.role === 'supplier' || p.role === 'both'),
+    [partners]
+  );
+  const supplierMap = useMemo(() => new Map(partners.map((p) => [p.id, p])), [partners]);
 
   const filtered = useMemo(
     () => catalogItems.filter((i) => typeFilter === 'all' || i.type === typeFilter),
@@ -29,18 +56,29 @@ export function CatalogPage() {
   );
 
   const lowStockItems = useMemo(
-    () => catalogItems.filter((i) => i.type === 'product' && i.trackStock && i.stockQty <= i.minStockQty),
+    () =>
+      catalogItems.filter(
+        (i) => i.type === 'product' && i.trackStock && i.stockQty <= i.minStockQty
+      ),
     [catalogItems]
   );
+
+  const previewCostCents = parseBRLInput(costInput);
+  const previewPriceCents = parseBRLInput(priceInput);
+  const previewProfitCents = previewPriceCents - previewCostCents;
+  const previewMargin = previewPriceCents > 0 ? previewProfitCents / previewPriceCents : null;
 
   const openNew = () => {
     setEditingId(null);
     setName('');
     setType('service');
+    setRecurringFrequency('mensal');
     setSku('');
     setPriceInput('');
     setCostInput('0,00');
-    setTrackStock(false);
+    setSupplierId('');
+    setProductUrl('');
+    setTrackStock(true);
     setStockQty(0);
     setMinStockQty(5);
     setDescription('');
@@ -54,11 +92,14 @@ export function CatalogPage() {
     const payload = {
       name: name.trim(),
       type,
+      recurringFrequency: type === 'contract' ? recurringFrequency : undefined,
       sku: sku.trim() || undefined,
       priceCents: parseBRLInput(priceInput),
       costCents: parseBRLInput(costInput),
+      supplierId: supplierId || null,
+      productUrl: productUrl.trim() || undefined,
       trackStock: type === 'product' ? trackStock : false,
-      stockQty: type === 'product' && trackStock ? stockQty : 0,
+      stockQty: type === 'product' ? stockQty : 0,
       minStockQty: type === 'product' && trackStock ? minStockQty : 0,
       description: description.trim() || undefined,
       active: true,
@@ -78,7 +119,7 @@ export function CatalogPage() {
   };
 
   const typeLabel = (t: CatalogItemType) =>
-    t === 'service' ? 'Serviço Pontual' : t === 'contract' ? 'Contrato Recorrente' : 'Produto';
+    t === 'service' ? 'Serviço Pontual' : t === 'contract' ? 'Serviço Recorrente' : 'Produto';
 
   return (
     <div className="space-y-6">
@@ -94,7 +135,7 @@ export function CatalogPage() {
 
       <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          {(['all', 'service', 'contract', 'product'] as const).map((t) => (
+          {(['all', 'contract', 'service', 'product'] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -126,47 +167,75 @@ export function CatalogPage() {
             <thead>
               <tr className="border-b border-theme uppercase text-muted-theme">
                 <th className="py-3 px-4">Item</th>
-                <th className="py-3 px-4">Tipo</th>
-                <th className="py-3 px-4 text-right">Preço</th>
+                <th className="py-3 px-4">Tipo / Freq.</th>
+                <th className="py-3 px-4">Fornecedor</th>
                 <th className="py-3 px-4 text-right">Custo</th>
-                <th className="py-3 px-4">Estoque</th>
+                <th className="py-3 px-4 text-right">Venda</th>
+                <th className="py-3 px-4 text-right">Lucro</th>
+                <th className="py-3 px-4">Qtd / Estoque</th>
                 <th className="py-3 px-4 text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/40">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-secondary-theme">
+                  <td colSpan={8} className="py-10 text-center text-secondary-theme">
                     <Boxes className="w-8 h-8 mx-auto mb-2 text-muted-theme" />
                     Nenhum item cadastrado no catálogo.
                   </td>
                 </tr>
               ) : (
                 filtered.map((item) => {
-                  const low = item.type === 'product' && item.trackStock && item.stockQty <= item.minStockQty;
+                  const low =
+                    item.type === 'product' && item.trackStock && item.stockQty <= item.minStockQty;
+                  const profitCents = item.priceCents - item.costCents;
+                  const sup = item.supplierId ? supplierMap.get(item.supplierId) : undefined;
                   return (
                     <tr key={item.id} className="hover:bg-slate-800/20">
                       <td className="py-3 px-4">
-                        <p className="font-medium text-primary-theme flex items-center gap-2">
+                        <div className="font-medium text-primary-theme flex items-center gap-2">
                           <Package className="w-4 h-4 text-cyan-400 shrink-0" />
-                          {item.name}
-                        </p>
+                          <span>{item.name}</span>
+                          {item.productUrl && (
+                            <a
+                              href={item.productUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Abrir link do produto/serviço"
+                              className="text-cyan-400 hover:text-cyan-300"
+                            >
+                              <ExternalLink className="w-4 h-4" />
+                            </a>
+                          )}
+                        </div>
                         {item.sku && <p className="text-muted-theme font-mono">SKU: {item.sku}</p>}
                       </td>
                       <td className="py-3 px-4">
                         <span className="px-2.5 py-0.5 rounded-full surface-elevated text-secondary-theme">
                           {typeLabel(item.type)}
                         </span>
+                        {item.type === 'contract' && item.recurringFrequency && (
+                          <div className="text-cyan-400 mt-0.5">
+                            {FREQUENCY_LABELS[item.recurringFrequency]}
+                          </div>
+                        )}
                       </td>
-                      <td className="py-3 px-4 text-right font-semibold text-emerald-400">
-                        {formatBRL(item.priceCents)}
-                        {item.type === 'contract' ? '/mês' : ''}
-                      </td>
+                      <td className="py-3 px-4 text-secondary-theme">{sup?.name || '—'}</td>
                       <td className="py-3 px-4 text-right text-secondary-theme">
                         {formatBRL(item.costCents)}
                       </td>
+                      <td className="py-3 px-4 text-right font-semibold text-primary-theme">
+                        {formatBRL(item.priceCents)}
+                      </td>
+                      <td
+                        className={`py-3 px-4 text-right font-semibold ${
+                          profitCents >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {formatBRL(profitCents)}
+                      </td>
                       <td className="py-3 px-4">
-                        {item.type === 'product' && item.trackStock ? (
+                        {item.type === 'product' ? (
                           <span className={low ? 'text-rose-400 font-semibold' : 'text-primary-theme'}>
                             {item.stockQty} un. {low ? '(Baixo)' : ''}
                           </span>
@@ -181,9 +250,12 @@ export function CatalogPage() {
                             setEditingId(item.id);
                             setName(item.name);
                             setType(item.type);
+                            setRecurringFrequency(item.recurringFrequency || 'mensal');
                             setSku(item.sku || '');
                             setPriceInput((item.priceCents / 100).toFixed(2).replace('.', ','));
                             setCostInput((item.costCents / 100).toFixed(2).replace('.', ','));
+                            setSupplierId(item.supplierId || '');
+                            setProductUrl(item.productUrl || '');
                             setTrackStock(item.trackStock);
                             setStockQty(item.stockQty);
                             setMinStockQty(item.minStockQty);
@@ -220,7 +292,7 @@ export function CatalogPage() {
       >
         <form onSubmit={(e) => void handleSave(e)} className="space-y-4 text-base">
           <div>
-            <label className="block text-secondary-theme mb-1">Nome do Produto / Serviço</label>
+            <label className="block text-secondary-theme mb-1">Nome do Produto ou Serviço *</label>
             <input
               required
               type="text"
@@ -239,17 +311,62 @@ export function CatalogPage() {
                 onChange={(e) => setType(e.target.value as CatalogItemType)}
                 className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
               >
+                <option value="contract">Serviço Recorrente</option>
                 <option value="service">Serviço Pontual</option>
-                <option value="contract">Contrato Recorrente (Mensal)</option>
                 <option value="product">Produto</option>
               </select>
             </div>
+
+            {type === 'contract' && (
+              <div>
+                <label className="block text-secondary-theme mb-1">Frequência</label>
+                <select
+                  value={recurringFrequency}
+                  onChange={(e) =>
+                    setRecurringFrequency(e.target.value as CatalogRecurringFrequency)
+                  }
+                  className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                >
+                  {(Object.keys(FREQUENCY_LABELS) as CatalogRecurringFrequency[]).map((f) => (
+                    <option key={f} value={f}>
+                      {FREQUENCY_LABELS[f]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {type === 'product' && (
+              <div>
+                <label className="block text-secondary-theme mb-1">Quantidade (Estoque)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={stockQty}
+                  onChange={(e) => setStockQty(Number(e.target.value) || 0)}
+                  className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                />
+              </div>
+            )}
+
             <div>
               <label className="block text-secondary-theme mb-1">Código / SKU (opcional)</label>
               <input
                 type="text"
                 value={sku}
                 onChange={(e) => setSku(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-secondary-theme mb-1">Custo Direto (R$)</label>
+              <input
+                type="text"
+                value={costInput}
+                onChange={(e) => setCostInput(e.target.value)}
                 className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
               />
             </div>
@@ -265,49 +382,67 @@ export function CatalogPage() {
               />
             </div>
             <div>
-              <label className="block text-secondary-theme mb-1">Custo Direto (R$)</label>
+              <label className="block text-secondary-theme mb-1">Lucro</label>
+              <div
+                className={`surface-elevated rounded-xl px-3 py-2 font-bold ${
+                  previewProfitCents >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              >
+                {formatBRL(previewProfitCents)} ({formatPercent(previewMargin, 1)})
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-secondary-theme mb-1">Fornecedor</label>
+              <select
+                value={supplierId}
+                onChange={(e) => setSupplierId(e.target.value)}
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+              >
+                <option value="">Selecionar fornecedor...</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">
+                Link do Produto ou Serviço
+              </label>
               <input
-                type="text"
-                value={costInput}
-                onChange={(e) => setCostInput(e.target.value)}
+                type="url"
+                value={productUrl}
+                onChange={(e) => setProductUrl(e.target.value)}
+                placeholder="https://..."
                 className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
               />
             </div>
           </div>
 
           {type === 'product' && (
-            <div className="surface-elevated rounded-xl p-4 space-y-3">
+            <div className="surface-elevated rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
               <label className="flex items-center gap-2 text-primary-theme font-medium">
                 <input
                   type="checkbox"
                   checked={trackStock}
                   onChange={(e) => setTrackStock(e.target.checked)}
                 />
-                Controlar estoque (baixa automática ao ganhar venda)
+                Controlar estoque mínimo (baixa automática ao ganhar venda)
               </label>
-
               {trackStock && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-secondary-theme mb-1">Saldo Atual</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={stockQty}
-                      onChange={(e) => setStockQty(Number(e.target.value) || 0)}
-                      className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-secondary-theme mb-1">Estoque Mínimo</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={minStockQty}
-                      onChange={(e) => setMinStockQty(Number(e.target.value) || 0)}
-                      className="w-full surface-card rounded-xl px-3 py-2 text-primary-theme"
-                    />
-                  </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-secondary-theme">Estoque Mínimo:</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={minStockQty}
+                    onChange={(e) => setMinStockQty(Number(e.target.value) || 0)}
+                    className="w-24 surface-card rounded-xl px-3 py-1.5 text-primary-theme"
+                  />
                 </div>
               )}
             </div>

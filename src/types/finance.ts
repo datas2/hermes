@@ -306,6 +306,14 @@ export interface OfxRule {
 
 export type CatalogItemType = 'service' | 'contract' | 'product';
 
+export type CatalogRecurringFrequency =
+  | 'diaria'
+  | 'semanal'
+  | 'quinzenal'
+  | 'mensal'
+  | 'trimestral'
+  | 'semestral';
+
 export interface MarketPricePoint {
   date: string; // YYYY-MM-DD
   avgPriceCents: number;
@@ -316,9 +324,12 @@ export interface CatalogItem {
   id: string;
   name: string;
   type: CatalogItemType;
+  recurringFrequency?: CatalogRecurringFrequency;
   sku?: string;
   priceCents: number;
   costCents: number;
+  supplierId?: string | null;
+  productUrl?: string;
   trackStock: boolean;
   stockQty: number;
   minStockQty: number;
