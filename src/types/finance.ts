@@ -376,11 +376,35 @@ export interface ProposalLineItem {
 
 export type LeadTemperature = 'cold' | 'warm' | 'hot';
 
+export type DealContactOutcome = 'sucesso' | 'falha' | 'reagendar';
+
+export interface DealContactAttempt {
+  id: string;
+  dateTime: string; // YYYY-MM-DDTHH:mm
+  outcome: DealContactOutcome;
+  notes?: string;
+  actor: string;
+}
+
+export type DealSentiment = 'ruim' | 'ok' | 'bom' | 'otimo';
+
+export interface DealDiagnosis {
+  firstImpressions?: string; // max 500 chars
+  attentionPoints?: string; // max 1000 chars
+  sentiment?: DealSentiment;
+  mainPain?: string;
+  decisionMakerIdentified?: boolean;
+  urgency?: 'baixa' | 'media' | 'alta';
+  estimatedBudgetCents?: number;
+  currentCompetitor?: string;
+}
+
 export interface Deal {
   id: string;
   code?: string;
   title: string;
   partnerId?: string | null;
+  contractId?: string | null;
   contactName?: string;
   contactPhone?: string;
   contactEmail?: string;
@@ -391,6 +415,9 @@ export interface Deal {
   source: LeadSource;
   lossReason?: LossReason;
   lossNotes?: string;
+  futureReopenDate?: string; // YYYY-MM-DD (3-6 meses)
+  contactAttempts?: DealContactAttempt[];
+  diagnosis?: DealDiagnosis;
   items: ProposalLineItem[];
   discountCents: number;
   paymentType: 'cash' | 'installments' | 'recurring';

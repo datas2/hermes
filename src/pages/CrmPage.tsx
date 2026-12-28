@@ -1,13 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowRight,
   Bell,
-  CheckCircle2,
   Copy,
   Download,
   FileText,
   Flame,
-  History,
   MessageCircle,
   MessageSquareText,
   Pencil,
@@ -18,8 +15,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
-  UserCheck,
-  XCircle
+  UserCheck
 } from 'lucide-react';
 import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
@@ -29,6 +25,7 @@ import {
   openFormattedPdfWindow
 } from '../lib/pdfDocument';
 import {
+  buildCustomerAndContractForDeal,
   buildWhatsAppProposalUrl,
   computeProposalMargin,
   computeProposalTotals,
@@ -45,6 +42,7 @@ import { downloadCsvBR, formatCentsForCsv } from '../lib/csvExport';
 import { loadDemoData } from '../lib/demoSeed';
 import { addDaysISO, addMonthsISO, formatBRL, formatDateBR, formatPercent, parseBRLInput, todayISO } from '../lib/format';
 import { Modal } from '../components/Modal';
+import { DealStageWorkflowModal } from '../components/DealStageWorkflowModal';
 import type {
   CatalogItemType,
   Deal,
@@ -106,6 +104,11 @@ export function CrmPage() {
   // Deal form modal
   const [modalOpen, setModalOpen] = useState(false);
   const [editingDealId, setEditingDealId] = useState<string | null>(null);
+  const [workflowDealId, setWorkflowDealId] = useState<string | null>(null);
+  const activeWorkflowDeal = useMemo(
+    () => (workflowDealId ? deals.find((d) => d.id === workflowDealId) || null : null),
+    [workflowDealId, deals]
+  );
   const [dealCode, setDealCode] = useState('');
   const [title, setTitle] = useState('');
   const [partnerId, setPartnerId] = useState('');
@@ -289,17 +292,26 @@ export function CrmPage() {
   const handleSaveDeal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
+    if (!partnerId && !contactName.trim()) return;
     const now = new Date().toISOString();
     const existingDeal = editingDealId ? deals.find((d) => d.id === editingDealId) : undefined;
+    const dealId = editingDealId || crypto.randomUUID();
     const immutableOwnerName =
       existingDeal?.ownerName || user?.name || user?.email || ownerName.trim() || undefined;
     const immutableOwnerEmail = existingDeal?.ownerEmail || user?.email;
     const immutableCommission = existingDeal ? existingDeal.commissionPercent : loggedUserCommission;
 
+    const existingContract =
+      (existingDeal?.contractId && contracts.find((c) => c.id === existingDeal.contractId)) ||
+      contracts.find((c) => c.dealId === dealId);
+
+    let finalPartnerId: string | null = partnerId || null;
+    let finalContractId: string | undefined = existingDeal?.contractId || existingContract?.id;
+
     const payload: Omit<Deal, 'id' | 'createdAt'> = {
       code: existingDeal?.code || nextProposalCode,
       title: title.trim(),
-      partnerId: partnerId || null,
+      partnerId: finalPartnerId,
       contactName: contactName.trim() || undefined,
       contactPhone: contactPhone.trim() || undefined,
       contactEmail: contactEmail.trim() || undefined,
@@ -317,36 +329,37 @@ export function CrmPage() {
       nextFollowUpDate: nextFollowUpDate || undefined,
       nextFollowUpChannel,
       notes: notes.trim() || undefined,
+      contractId: finalContractId,
       updatedAt: now
     };
+
+    if (stage === 'proposal' && !existingContract) {
+      const built = buildCustomerAndContractForDeal({
+        deal: { id: dealId, ...payload },
+        contracts,
+        now,
+        today: todayISO()
+      });
+      if (built.partnerToCreate) {
+        await db.partners.put(built.partnerToCreate);
+      }
+      await db.contracts.put(built.contract);
+      finalPartnerId = built.partnerId;
+      finalContractId = built.contract.id;
+      payload.partnerId = finalPartnerId;
+      payload.contractId = finalContractId;
+    }
 
     if (editingDealId) {
       await db.deals.update(editingDealId, payload);
     } else {
       await db.deals.put({
-        id: crypto.randomUUID(),
+        id: dealId,
         ...payload,
         createdAt: now
       });
     }
     setModalOpen(false);
-  };
-
-  const handleMoveStage = async (deal: Deal, nextStage: DealStage) => {
-    if (nextStage === 'won') {
-      await handleMarkWon(deal);
-      return;
-    }
-    if (nextStage === 'lost') {
-      setLostModalDeal(deal);
-      setLossReason('preco');
-      setLossNotes('');
-      return;
-    }
-    await db.deals.update(deal.id, {
-      stage: nextStage,
-      updatedAt: new Date().toISOString()
-    });
   };
 
   const handleMarkWon = async (deal: Deal) => {
@@ -439,7 +452,7 @@ export function CrmPage() {
           });
         }
         await db.deals.update(deal.id, {
-          stage: 'negotiation',
+          stage: 'won',
           partnerId: finalPartnerId,
           wonAt: today,
           convertedToFinanceAt: deal.convertedToFinanceAt || now,
@@ -449,7 +462,22 @@ export function CrmPage() {
     );
 
     setFeedback(
-      `Proposta "${deal.title}" ganha! Card movido para Negociação e contrato gerado em "Aguardando Negociação".`
+      `Contrato ganho! "${deal.title}" movido para Contratos Ganhos e ${generatedTxs.length} lançamento(s) gerado(s) no Financeiro.`
+    );
+  };
+
+  const handleLoseDealToFuture = async (deal: Deal, futureReopenDate: string) => {
+    await db.deals.update(deal.id, {
+      stage: 'lost',
+      lostAt: today,
+      futureReopenDate,
+      lossReason: 'outro',
+      lossNotes: 'Negociação cancelada — movida para Oportunidades Futuras',
+      updatedAt: new Date().toISOString()
+    });
+    setWorkflowDealId(null);
+    setFeedback(
+      `Oportunidade "${deal.title}" movida para Oportunidades Futuras (retorno em ${formatDateBR(futureReopenDate)}).`
     );
   };
 
@@ -681,18 +709,18 @@ export function CrmPage() {
                 : 'surface-elevated text-secondary-theme'
             }`}
           >
-            Ganhos ({deals.filter((d) => d.stage === 'won').length})
+            Contratos Ganhos ({deals.filter((d) => d.stage === 'won').length})
           </button>
           <button
             type="button"
             onClick={() => setViewMode('lost')}
             className={`px-4 py-2 rounded-xl text-base font-semibold ${
               viewMode === 'lost'
-                ? 'bg-rose-500 text-slate-950'
+                ? 'bg-amber-500 text-slate-950'
                 : 'surface-elevated text-secondary-theme'
             }`}
           >
-            Perdidos ({deals.filter((d) => d.stage === 'lost').length})
+            Oportunidades Futuras ({deals.filter((d) => d.stage === 'lost').length})
           </button>
         </div>
 
@@ -810,7 +838,7 @@ export function CrmPage() {
       {/* Kanban Board */}
       {viewMode === 'kanban' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4 items-start">
-          {ACTIVE_STAGES.map((col, colIdx) => {
+          {ACTIVE_STAGES.map((col) => {
             const colDeals = filteredDeals.filter((d) => d.stage === col.id);
             const colSum = colDeals.reduce(
               (s, d) => s + computeProposalTotals(d.items, d.discountCents).grandTotalCents,
@@ -836,26 +864,24 @@ export function CrmPage() {
                   {colDeals.map((d) => {
                     const p = d.partnerId ? partnerMap.get(d.partnerId) : undefined;
                     const totals = computeProposalTotals(d.items, d.discountCents);
-                    const nextCol = ACTIVE_STAGES[colIdx + 1];
 
                     return (
-                      <div key={d.id} className="surface-elevated rounded-xl p-3.5 space-y-2.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="font-semibold text-primary-theme truncate">{d.title}</p>
-                            <p className="text-muted-theme truncate">
-                              {p?.name || d.contactName || 'Lead sem nome'}
-                              {p?.contactPerson ? ` • ${p.contactPerson}` : ''}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => openEditDeal(d)}
-                            className="p-1 text-secondary-theme hover:text-cyan-400"
-                            title="Editar"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
+                      <div
+                        key={d.id}
+                        onClick={() => setWorkflowDealId(d.id)}
+                        className="surface-elevated rounded-xl p-3.5 space-y-2 border border-theme hover:border-emerald-500/40 cursor-pointer transition-colors"
+                      >
+                        <div className="min-w-0">
+                          {d.code && (
+                            <span className="text-sm font-mono font-bold text-cyan-400">
+                              {d.code}
+                            </span>
+                          )}
+                          <p className="font-semibold text-primary-theme truncate">{d.title}</p>
+                          <p className="text-muted-theme truncate">
+                            {p?.name || d.contactName || 'Lead sem nome'}
+                            {p?.contactPerson ? ` • ${p.contactPerson}` : ''}
+                          </p>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -902,55 +928,6 @@ export function CrmPage() {
                             Follow-up: {formatDateBR(d.nextFollowUpDate)}
                           </p>
                         )}
-
-                        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-theme">
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setTimelineDeal(d)}
-                              title="Timeline / Histórico de Contatos"
-                              className="p-1.5 rounded-lg text-amber-400 hover:bg-amber-500/10"
-                            >
-                              <History className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setProposalDeal(d)}
-                              title="Proposta PDF / WhatsApp"
-                              className="p-1.5 rounded-lg text-cyan-400 hover:bg-cyan-500/10"
-                            >
-                              <FileText className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleMoveStage(d, 'won')}
-                              title="Marcar como Ganho (Gera Financeiro)"
-                              className="p-1.5 rounded-lg text-emerald-400 hover:bg-emerald-500/10"
-                            >
-                              <CheckCircle2 className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleMoveStage(d, 'lost')}
-                              title="Marcar como Perdido"
-                              className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10"
-                            >
-                              <XCircle className="w-4 h-4" />
-                            </button>
-                          </div>
-
-                          {nextCol && (
-                            <button
-                              type="button"
-                              onClick={() => void handleMoveStage(d, nextCol.id)}
-                              title={`Avançar para ${nextCol.label}`}
-                              className="inline-flex items-center gap-1 text-base text-secondary-theme hover:text-primary-theme"
-                            >
-                              Avançar
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
                       </div>
                     );
                   })}
@@ -980,9 +957,20 @@ export function CrmPage() {
                   return (
                     <tr key={d.id}>
                       <td className="py-3 px-4 font-medium text-primary-theme">
+                        {d.code ? `${d.code} — ` : ''}
                         {d.title}
                         {d.stage === 'lost' && d.lossReason && (
                           <span className="block text-rose-400">Motivo: {d.lossReason}</span>
+                        )}
+                        {d.stage === 'lost' && d.futureReopenDate && (
+                          <span
+                            className={`block font-semibold ${
+                              d.futureReopenDate <= today ? 'text-amber-400' : 'text-cyan-400'
+                            }`}
+                          >
+                            Retorno previsto: {formatDateBR(d.futureReopenDate)}
+                            {d.futureReopenDate <= today ? ' (Prazo atingido!)' : ''}
+                          </span>
                         )}
                       </td>
                       <td className="py-3 px-4 text-secondary-theme">
@@ -1091,9 +1079,10 @@ export function CrmPage() {
             {!partnerId && (
               <>
                 <div>
-                  <label className="block text-secondary-theme mb-1">Nome do Contato</label>
+                  <label className="block text-secondary-theme mb-1">Nome do Contato / Lead *</label>
                   <input
                     type="text"
+                    required
                     value={contactName}
                     onChange={(e) => setContactName(e.target.value)}
                     className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
@@ -1822,6 +1811,41 @@ export function CrmPage() {
             ))}
           </div>
         </div>
+      </Modal>
+
+      {/* Modal Guiado da Oportunidade (Etapas 1 a 5) */}
+      <Modal
+        open={Boolean(activeWorkflowDeal)}
+        onClose={() => setWorkflowDealId(null)}
+        title={
+          activeWorkflowDeal
+            ? `${activeWorkflowDeal.code || 'PRO'} — ${activeWorkflowDeal.title}`
+            : 'Oportunidade'
+        }
+        maxWidthClass="max-w-4xl"
+      >
+        {activeWorkflowDeal && (
+          <DealStageWorkflowModal
+            deal={activeWorkflowDeal}
+            partners={partners}
+            contracts={contracts}
+            userEmail={user?.email || user?.name || 'vendedor'}
+            onEditDeal={(d) => {
+              setWorkflowDealId(null);
+              openEditDeal(d);
+            }}
+            onOpenProposalPdf={(d) => {
+              setWorkflowDealId(null);
+              setProposalDeal(d);
+            }}
+            onWinDeal={async (d) => {
+              await handleMarkWon(d);
+              setWorkflowDealId(null);
+            }}
+            onLoseDeal={handleLoseDealToFuture}
+            onFeedback={(msg) => setFeedback(msg)}
+          />
+        )}
       </Modal>
     </div>
   );
