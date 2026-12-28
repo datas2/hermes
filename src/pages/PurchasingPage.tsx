@@ -3,8 +3,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   FileText,
+  Link2,
   MessageCircle,
   PackageCheck,
+  PackageSearch,
   Pencil,
   Plus,
   Printer,
@@ -26,9 +28,12 @@ import {
   generatePayablesFromPurchaseOrder
 } from '../lib/purchasing';
 import { rankQuotes } from '../lib/purchasingPlus';
+import { extractMlItemIdFromUrl, type MlListing } from '../lib/mercadoLivre';
 import { buildFormattedDocumentHtml, openFormattedPdfWindow } from '../lib/pdfDocument';
 import { addDaysISO, formatBRL, formatDateBR, formatPercent, parseBRLInput, todayISO } from '../lib/format';
 import { Modal } from '../components/Modal';
+import { MercadoLivrePoPanel } from '../components/MercadoLivrePoPanel';
+import { PurchaseOrderWorkflowModal } from '../components/PurchaseOrderWorkflowModal';
 import type {
   PurchaseOrder,
   PurchaseOrderItem,
@@ -86,6 +91,24 @@ export function PurchasingPage() {
 
   // PO PDF Modal
   const [pdfPo, setPdfPo] = useState<PurchaseOrder | null>(null);
+
+  // Mercado Livre & Rastreio Modal
+  const [mlPoId, setMlPoId] = useState<string | null>(null);
+  const activeMlPo = useMemo(
+    () => (mlPoId ? purchaseOrders.find((p) => p.id === mlPoId) || null : null),
+    [mlPoId, purchaseOrders]
+  );
+
+  // Fluxo Guiado do Pedido (Cotação -> Aprovação -> Rastreio -> Baixa)
+  const [workflowPoId, setWorkflowPoId] = useState<string | null>(null);
+  const activeWorkflowPo = useMemo(
+    () => (workflowPoId ? purchaseOrders.find((p) => p.id === workflowPoId) || null : null),
+    [workflowPoId, purchaseOrders]
+  );
+
+  // Importar link do ML na cotação
+  const [mlQuoteUrl, setMlQuoteUrl] = useState('');
+  const [mlQuoteLoading, setMlQuoteLoading] = useState(false);
 
   // Receipt Evaluation Modal
   const [receivingPo, setReceivingPo] = useState<PurchaseOrder | null>(null);
@@ -222,6 +245,50 @@ export function PurchasingPage() {
     setQuoteFreightInput('0,00');
   };
 
+  const handleImportMlQuote = async () => {
+    const itemId = extractMlItemIdFromUrl(mlQuoteUrl);
+    if (!itemId) {
+      setFeedback('Link inválido. Cole uma URL do Mercado Livre contendo MLB... (ex: MLB123456789).');
+      return;
+    }
+
+    setMlQuoteLoading(true);
+    try {
+      const res = await fetch(`/api/mercadolivre/item/${itemId}`);
+      const data = (await res.json()) as { listing?: MlListing; error?: string };
+      if (!res.ok || !data.listing) {
+        setFeedback(
+          data.error ||
+            'Não foi possível importar o anúncio do Mercado Livre. Preencha os campos da cotação manualmente.'
+        );
+        return;
+      }
+
+      const l = data.listing;
+      setQuotes((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          supplierId: null,
+          supplierName: `Mercado Livre (${l.sellerName})`,
+          totalCents: l.priceCents,
+          freightCents: 0,
+          deliveryDays: l.estimatedDeliveryDays,
+          paymentTerms: l.freeShipping ? 'Frete Grátis ML' : 'Mercado Livre',
+          selected: prev.length === 0
+        }
+      ]);
+      setMlQuoteUrl('');
+      setFeedback(`Cotação importada do Mercado Livre: ${l.title} (${formatBRL(l.priceCents)}).`);
+    } catch {
+      setFeedback(
+        'Servidor offline ou sem acesso ao Mercado Livre. Preencha a cotação manualmente abaixo.'
+      );
+    } finally {
+      setMlQuoteLoading(false);
+    }
+  };
+
   const handleSelectWinnerQuote = (quoteId: string) => {
     setQuotes((prev) =>
       prev.map((q) => ({ ...q, selected: q.id === quoteId }))
@@ -269,9 +336,10 @@ export function PurchasingPage() {
         updatedAt: now
       });
     } else {
+      const newId = crypto.randomUUID();
       const code = `PO-${String(purchaseOrders.length + 1).padStart(3, '0')}`;
       await db.purchaseOrders.put({
-        id: crypto.randomUUID(),
+        id: newId,
         code,
         title: title.trim(),
         supplierId: supplierId || null,
@@ -290,6 +358,9 @@ export function PurchasingPage() {
         createdAt: now,
         updatedAt: now
       });
+      if (finalStatus === 'quotation') {
+        setWorkflowPoId(newId);
+      }
     }
 
     if (finalStatus === 'pending_approval') {
@@ -471,28 +542,38 @@ export function PurchasingPage() {
                 <span>
                   <strong>{po.code}</strong> — {po.title} ({formatBRL(po.totalCents)})
                 </span>
-                {user?.role === 'admin' ? (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleApprovePo(po)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-semibold"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      Aceitar Pedido
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleRejectPo(po)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-400 font-semibold"
-                    >
-                      <XCircle className="w-4 h-4" />
-                      Rejeitar
-                    </button>
-                  </div>
-                ) : (
-                  <span className="text-muted-theme">Aguardando Admin</span>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMlPoId(po.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 font-semibold"
+                  >
+                    <PackageSearch className="w-4 h-4" />
+                    Consultar Mercado Livre
+                  </button>
+                  {user?.role === 'admin' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleApprovePo(po)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-semibold"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        Aceitar Pedido
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRejectPo(po)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-400 font-semibold"
+                      >
+                        <XCircle className="w-4 h-4" />
+                        Rejeitar
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-muted-theme">Aguardando Admin</span>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -594,6 +675,13 @@ export function PurchasingPage() {
                         >
                           {STATUS_LABELS[po.status]}
                         </span>
+                        {po.status === 'cancelled' && (
+                          <div className="text-rose-400 mt-1 max-w-xs whitespace-normal">
+                            Por {po.cancelledBy || '—'} em{' '}
+                            {po.cancelledAt ? formatDateBR(po.cancelledAt) : '—'}:{' '}
+                            {po.cancellationReason || 'Sem motivo'}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <p className="font-semibold text-primary-theme">{formatBRL(po.totalCents)}</p>
@@ -605,6 +693,22 @@ export function PurchasingPage() {
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setWorkflowPoId(po.id)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-semibold hover:bg-emerald-400"
+                          >
+                            Abrir Fluxo
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMlPoId(po.id)}
+                            title="Consultar Mercado Livre e Rastreios"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 text-amber-300 font-semibold hover:bg-amber-500/25"
+                          >
+                            <PackageSearch className="w-3.5 h-3.5" />
+                            ML / Rastreio
+                          </button>
                           {po.status === 'quotation' && (
                             <button
                               type="button"
@@ -879,6 +983,25 @@ export function PurchasingPage() {
                 className="px-3.5 py-2 rounded-xl bg-amber-500 text-slate-950 font-semibold"
               >
                 + Cotação
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <input
+                type="text"
+                placeholder="Ou cole o link de um anúncio do Mercado Livre (https://produto.mercadolivre.com.br/MLB-...)"
+                value={mlQuoteUrl}
+                onChange={(e) => setMlQuoteUrl(e.target.value)}
+                className="flex-1 min-w-[240px] surface-card rounded-xl px-3 py-2 text-primary-theme"
+              />
+              <button
+                type="button"
+                disabled={mlQuoteLoading}
+                onClick={() => void handleImportMlQuote()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/20 text-amber-300 font-semibold hover:bg-amber-500/30 disabled:opacity-50"
+              >
+                <Link2 className="w-4 h-4" />
+                {mlQuoteLoading ? 'Importando...' : 'Importar Link ML'}
               </button>
             </div>
 
@@ -1234,6 +1357,50 @@ export function PurchasingPage() {
               </button>
             </div>
           </form>
+        )}
+      </Modal>
+
+      {/* Modal Mercado Livre & Rastreios */}
+      <Modal
+        open={Boolean(activeMlPo)}
+        onClose={() => setMlPoId(null)}
+        title={
+          activeMlPo
+            ? `Mercado Livre & Rastreios — ${activeMlPo.code}`
+            : 'Mercado Livre & Rastreios'
+        }
+        maxWidthClass="max-w-4xl"
+      >
+        {activeMlPo && (
+          <MercadoLivrePoPanel
+            po={activeMlPo}
+            catalogItems={catalogItems}
+            onUpdated={(msg) => setFeedback(msg)}
+          />
+        )}
+      </Modal>
+
+      {/* Modal Fluxo Guiado do Pedido */}
+      <Modal
+        open={Boolean(activeWorkflowPo)}
+        onClose={() => setWorkflowPoId(null)}
+        title={
+          activeWorkflowPo
+            ? `Fluxo do Pedido ${activeWorkflowPo.code} — ${activeWorkflowPo.title}`
+            : 'Fluxo do Pedido'
+        }
+        maxWidthClass="max-w-4xl"
+      >
+        {activeWorkflowPo && (
+          <PurchaseOrderWorkflowModal
+            po={activeWorkflowPo}
+            catalogItems={catalogItems}
+            accounts={accounts}
+            categories={categories}
+            userEmail={user?.email || user?.name || 'usuário'}
+            canApprove={user?.role === 'admin'}
+            onFeedback={(msg) => setFeedback(msg)}
+          />
         )}
       </Modal>
     </div>

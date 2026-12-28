@@ -9,6 +9,7 @@ import { registerAuthRoutes } from './auth.js';
 import { buildSecurityHeaders } from './security.js';
 import { createPgEntityStore } from './pgStore.js';
 import { registerDataRoutes } from './dataRoutes.js';
+import { registerMercadoLivreRoutes } from './mercadoLivreRoutes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -26,6 +27,7 @@ async function start() {
 
   await app.register(cookie);
   registerAuthRoutes(app, config);
+  registerMercadoLivreRoutes(app, config);
 
   if (config.storageMode === 'postgres' && config.databaseUrl) {
     const pgStore = createPgEntityStore(config.databaseUrl);

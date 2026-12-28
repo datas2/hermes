@@ -306,6 +306,12 @@ export interface OfxRule {
 
 export type CatalogItemType = 'service' | 'contract' | 'product';
 
+export interface MarketPricePoint {
+  date: string; // YYYY-MM-DD
+  avgPriceCents: number;
+  source: 'mercadolivre';
+}
+
 export interface CatalogItem {
   id: string;
   name: string;
@@ -317,6 +323,7 @@ export interface CatalogItem {
   stockQty: number;
   minStockQty: number;
   description?: string;
+  marketPriceHistory?: MarketPricePoint[];
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -437,6 +444,23 @@ export interface PurchaseQuote {
   selected: boolean;
 }
 
+export interface PurchaseItemProductQuote {
+  id: string;
+  code: string;
+  title?: string;
+  url?: string;
+  priceCents: number;
+  source: 'mercadolivre' | 'manual';
+  selected?: boolean;
+}
+
+export interface PurchaseItemMarketStats {
+  minCents: number;
+  avgCents: number;
+  maxCents: number;
+  checkedAt: string;
+}
+
 export interface PurchaseOrderItem {
   id: string;
   catalogItemId?: string | null;
@@ -444,6 +468,19 @@ export interface PurchaseOrderItem {
   quantity: number;
   unitCostCents: number;
   categoryId?: string | null;
+  productQuotes?: PurchaseItemProductQuote[];
+  marketStats?: PurchaseItemMarketStats;
+  received?: boolean;
+  receivedAt?: string;
+}
+
+export interface PurchaseTrackingCode {
+  id: string;
+  code: string;
+  carrier?: string;
+  estimatedDeliveryDate: string; // YYYY-MM-DD
+  notes?: string;
+  addedAt: string;
 }
 
 export interface PurchaseOrder {
@@ -454,6 +491,8 @@ export interface PurchaseOrder {
   status: PurchaseOrderStatus;
   items: PurchaseOrderItem[];
   quotes: PurchaseQuote[];
+  trackingCodes?: PurchaseTrackingCode[];
+  marketBenchmarkCents?: number;
   freightCents: number;
   discountCents: number;
   totalCents: number;
@@ -470,6 +509,9 @@ export interface PurchaseOrder {
   notes?: string;
   createdBy?: string;
   approvedBy?: string;
+  cancelledBy?: string;
+  cancelledAt?: string;
+  cancellationReason?: string;
   createdAt: string;
   updatedAt: string;
 }
