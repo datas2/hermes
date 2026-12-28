@@ -7,11 +7,13 @@ import { hydrateFromPostgres, setDemoStorageMode } from './db/postgresSync';
 import { resolveEffectiveAccess } from './lib/accessControl';
 import { Layout, type NavTab } from './components/Layout';
 import { LoginPage } from './components/LoginPage';
+import { DriverChecklistPortal } from './components/DriverChecklistPortal';
 import { DashboardPage } from './pages/DashboardPage';
 import { FinanceHubPage, type FinanceSubTab } from './pages/FinanceHubPage';
 import { CommercialHubPage, type CommercialSubTab } from './pages/CommercialHubPage';
 import { PurchasingHubPage } from './pages/PurchasingHubPage';
 import { OperationsHubPage, type OperationsSubTab } from './pages/OperationsHubPage';
+import { LogisticsPage } from './pages/LogisticsPage';
 import { PeoplePage } from './pages/PeoplePage';
 import { FiscalPage } from './pages/FiscalPage';
 import { RegistryHubPage, type RegistrySubTab } from './pages/RegistryHubPage';
@@ -64,6 +66,10 @@ function HermesShell() {
   const [registrySubTab, setRegistrySubTab] = useState<RegistrySubTab>('partners');
   const [seeded, setSeeded] = useState(false);
   const [seedError, setSeedError] = useState<string | null>(null);
+  const [driverPortalOpen, setDriverPortalOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('portal') === 'motorista';
+  });
   const employees = useLiveQuery(() => db.employees.toArray(), [], []);
   const accessPolicies = useLiveQuery(() => db.accessPolicies.toArray(), [], []);
   const financeSettings = useLiveQuery(() => db.financeSettings.get('default'), [], undefined);
@@ -160,7 +166,19 @@ function HermesShell() {
   }
 
   if (!user) {
-    return <LoginPage />;
+    if (driverPortalOpen) {
+      return (
+        <DriverChecklistPortal
+          onBackToLogin={() => {
+            setDriverPortalOpen(false);
+            if (typeof window !== 'undefined' && window.location.search.includes('portal=motorista')) {
+              window.history.replaceState({}, '', window.location.pathname);
+            }
+          }}
+        />
+      );
+    }
+    return <LoginPage onOpenDriverPortal={() => setDriverPortalOpen(true)} />;
   }
 
   return (
@@ -175,6 +193,7 @@ function HermesShell() {
       {activeTab === 'operations' && (
         <OperationsHubPage activeSubTab={operationsSubTab} onChangeSubTab={setOperationsSubTab} />
       )}
+      {activeTab === 'logistics' && <LogisticsPage />}
       {activeTab === 'purchasing' && <PurchasingHubPage />}
       {activeTab === 'people' && <PeoplePage />}
       {activeTab === 'fiscal' && <FiscalPage />}

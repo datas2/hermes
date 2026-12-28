@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import type { UserSession } from '../types/finance';
+import type { UserRole, UserSession } from '../types/finance';
 
 interface HealthStatus {
   oauthConfigured: boolean;
@@ -15,10 +15,7 @@ interface AuthContextValue {
   authError: string | null;
   refreshUser: () => Promise<void>;
   logout: () => Promise<void>;
-  devLogin: (
-    email?: string,
-    role?: 'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh'
-  ) => Promise<void>;
+  devLogin: (email?: string, role?: UserRole) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -77,10 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   };
 
-  const devLogin = async (
-    email = 'admin@hermes.local',
-    role: 'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh' = 'admin'
-  ) => {
+  const devLogin = async (email = 'admin@hermes.local', role: UserRole = 'admin') => {
     const res = await fetch('/api/auth/dev-login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

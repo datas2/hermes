@@ -35,6 +35,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
   financeiro: 'Financeiro',
   comercial: 'Comercial',
   operacoes: 'Operações & CS',
+  logistica: 'Logística & Frota',
   compras: 'Compras',
   rh: 'RH & Pessoas'
 };

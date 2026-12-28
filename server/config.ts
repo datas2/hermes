@@ -1,4 +1,11 @@
-export type UserRole = 'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh';
+export type UserRole =
+  | 'admin'
+  | 'financeiro'
+  | 'comercial'
+  | 'compras'
+  | 'operacoes'
+  | 'rh'
+  | 'logistica';
 
 export type StorageMode = 'demo' | 'postgres';
 
@@ -15,7 +22,15 @@ export interface ServerConfig {
   storageMode: StorageMode;
 }
 
-const VALID_ROLES = new Set<UserRole>(['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh']);
+const VALID_ROLES = new Set<UserRole>([
+  'admin',
+  'financeiro',
+  'comercial',
+  'compras',
+  'operacoes',
+  'rh',
+  'logistica'
+]);
 
 export function parseAllowedEmails(raw: string | undefined): Map<string, UserRole> {
   const map = new Map<string, UserRole>();

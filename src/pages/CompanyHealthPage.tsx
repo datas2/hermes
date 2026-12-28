@@ -60,6 +60,13 @@ export function CompanyHealthPage() {
     taxObligations,
     fiscalInvoices,
     complianceDocs,
+    vehicles,
+    maintenancePlans,
+    vehicleMaintenances,
+    vehicleChecklists,
+    vehicleRoutes,
+    fuelLogs,
+    trafficFines,
     financeSettings
   } = useFinanceData();
 
@@ -91,6 +98,13 @@ export function CompanyHealthPage() {
         taxObligations,
         fiscalInvoices,
         complianceDocs,
+        vehicles,
+        maintenancePlans,
+        vehicleMaintenances,
+        vehicleChecklists,
+        vehicleRoutes,
+        fuelLogs,
+        trafficFines,
         financeSettings,
         todayIso: today
       }),

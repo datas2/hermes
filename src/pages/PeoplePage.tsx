@@ -90,6 +90,9 @@ export function PeoplePage() {
   const [admissionDate, setAdmissionDate] = useState(today);
   const [rawDocument, setRawDocument] = useState('');
   const [pixKey, setPixKey] = useState('');
+  const [driverCode, setDriverCode] = useState('');
+  const [cnhCategory, setCnhCategory] = useState('');
+  const [cnhExpiresAt, setCnhExpiresAt] = useState('');
 
   // Termination Modal
   const [terminatingEmp, setTerminatingEmp] = useState<Employee | null>(null);
@@ -152,6 +155,9 @@ export function PeoplePage() {
     setAdmissionDate(today);
     setRawDocument('');
     setPixKey('');
+    setDriverCode('');
+    setCnhCategory('');
+    setCnhExpiresAt('');
     setModalOpen(true);
   };
 
@@ -172,6 +178,9 @@ export function PeoplePage() {
     setAdmissionDate(emp.admissionDate);
     setRawDocument('');
     setPixKey(emp.pixKey || '');
+    setDriverCode(emp.driverCode || '');
+    setCnhCategory(emp.cnhCategory || '');
+    setCnhExpiresAt(emp.cnhExpiresAt || '');
     setModalOpen(true);
   };
 
@@ -214,6 +223,9 @@ export function PeoplePage() {
       documentMasked,
       documentHash,
       pixKey: pixKey.trim() || undefined,
+      driverCode: driverCode.trim() ? driverCode.trim().toUpperCase() : undefined,
+      cnhCategory: cnhCategory.trim() ? cnhCategory.trim().toUpperCase() : undefined,
+      cnhExpiresAt: cnhExpiresAt || undefined,
       active: editingEmp ? editingEmp.active : true,
       updatedAt: now
     };
@@ -754,6 +766,38 @@ export function PeoplePage() {
                 value={pixKey}
                 onChange={(e) => setPixKey(e.target.value)}
                 placeholder="CPF, e-mail, telefone ou aleatória"
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-secondary-theme mb-1">Código Motorista (Checklist)</label>
+              <input
+                type="text"
+                value={driverCode}
+                onChange={(e) => setDriverCode(e.target.value.toUpperCase())}
+                placeholder="Ex.: MOT-01"
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme font-mono uppercase"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Categoria CNH</label>
+              <input
+                type="text"
+                value={cnhCategory}
+                onChange={(e) => setCnhCategory(e.target.value.toUpperCase())}
+                placeholder="Ex.: B, AB, D"
+                className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme uppercase"
+              />
+            </div>
+            <div>
+              <label className="block text-secondary-theme mb-1">Vencimento CNH</label>
+              <input
+                type="date"
+                value={cnhExpiresAt}
+                onChange={(e) => setCnhExpiresAt(e.target.value)}
                 className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
               />
             </div>

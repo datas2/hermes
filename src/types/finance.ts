@@ -1,4 +1,11 @@
-export type UserRole = 'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh';
+export type UserRole =
+  | 'admin'
+  | 'financeiro'
+  | 'comercial'
+  | 'compras'
+  | 'operacoes'
+  | 'rh'
+  | 'logistica';
 
 export type RebacScope = 'own_only' | 'department' | 'all';
 
@@ -7,6 +14,7 @@ export type AppModuleId =
   | 'finance'
   | 'commercial'
   | 'operations'
+  | 'logistics'
   | 'purchasing'
   | 'people'
   | 'fiscal'
@@ -21,6 +29,7 @@ export type MetricsAreaId =
   | 'financeiro'
   | 'comercial'
   | 'operacoes'
+  | 'logistica'
   | 'compras'
   | 'pessoas'
   | 'fiscal';
@@ -254,7 +263,8 @@ export type DocumentTemplateKind =
   | 'purchase_order'
   | 'payslip'
   | 'accountant_package'
-  | 'audit_report';
+  | 'audit_report'
+  | 'logistics_romaneio';
 
 export interface DocumentTemplate {
   kind: DocumentTemplateKind;
@@ -697,6 +707,10 @@ export interface Employee {
   documentMasked?: string; // e.g. ***.902.123-**
   documentHash?: string; // SHA-256 hex
   pixKey?: string;
+  driverCode?: string; // Ex.: MOT-01 (para portal de checklist sem login)
+  cnhNumber?: string;
+  cnhCategory?: string; // A, B, AB, C, D, E
+  cnhExpiresAt?: string; // YYYY-MM-DD
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -982,6 +996,160 @@ export interface BoletoRecord {
   status: BoletoStatus;
   transactionId?: string | null;
   notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type VehicleType = 'carro' | 'van' | 'caminhao' | 'moto' | 'utilitario';
+export type VehicleFuelType = 'flex' | 'gasolina' | 'etanol' | 'diesel' | 'eletrico';
+export type VehicleStatus = 'available' | 'in_route' | 'maintenance' | 'inactive';
+
+export interface Vehicle {
+  id: string;
+  code: string; // VEI-1
+  plate: string; // ABC1D23
+  model: string;
+  brand?: string;
+  year?: number;
+  type: VehicleType;
+  fuelType: VehicleFuelType;
+  odometerKm: number;
+  status: VehicleStatus;
+  costCenterId?: string | null;
+  crlvExpiresAt?: string; // YYYY-MM-DD
+  ipvaExpiresAt?: string; // YYYY-MM-DD
+  insuranceExpiresAt?: string; // YYYY-MM-DD
+  insuranceCompany?: string;
+  notes?: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MaintenancePlan {
+  id: string;
+  vehicleId: string;
+  title: string;
+  intervalKm?: number;
+  intervalDays?: number;
+  lastDoneKm?: number;
+  lastDoneDate?: string; // YYYY-MM-DD
+  estimatedCostCents?: number;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MaintenanceKind = 'preventive' | 'corrective';
+export type MaintenanceStatus = 'predicted' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
+
+export interface VehicleMaintenance {
+  id: string;
+  code: string; // MAN-1
+  vehicleId: string;
+  planId?: string | null;
+  checklistId?: string | null;
+  kind: MaintenanceKind;
+  status: MaintenanceStatus;
+  title: string;
+  description?: string;
+  scheduledDate?: string; // YYYY-MM-DD
+  completedDate?: string; // YYYY-MM-DD
+  odometerKm?: number;
+  workshopName?: string;
+  costCents: number;
+  transactionId?: string | null;
+  requisitionId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ChecklistItemStatus = 'ok' | 'attention' | 'defect';
+
+export interface VehicleChecklistItem {
+  key: string;
+  label: string;
+  group: string;
+  critical: boolean;
+  status: ChecklistItemStatus;
+  notes?: string;
+}
+
+export interface VehicleChecklist {
+  id: string;
+  vehicleId: string;
+  plate: string;
+  driverEmployeeId?: string | null;
+  driverCode?: string;
+  driverName: string;
+  odometerKm: number;
+  source: 'portal' | 'internal';
+  items: VehicleChecklistItem[];
+  overallStatus: 'approved' | 'attention' | 'blocked';
+  notes?: string;
+  generatedMaintenanceId?: string | null;
+  createdAt: string;
+}
+
+export type RoutePurpose = 'entrega' | 'visita_tecnica' | 'coleta' | 'administrativo';
+export type RouteStatus = 'planned' | 'in_progress' | 'completed' | 'cancelled';
+
+export interface VehicleRoute {
+  id: string;
+  code: string; // ROT-1
+  vehicleId: string;
+  driverEmployeeId?: string | null;
+  driverName: string;
+  checklistId?: string | null;
+  origin: string;
+  destination: string;
+  purpose: RoutePurpose;
+  workOrderId?: string | null;
+  fieldVisitId?: string | null;
+  partnerId?: string | null;
+  status: RouteStatus;
+  startOdometerKm: number;
+  endOdometerKm?: number;
+  distanceKm?: number;
+  startedAt: string;
+  endedAt?: string;
+  adminOverrideReason?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FuelLog {
+  id: string;
+  vehicleId: string;
+  driverEmployeeId?: string | null;
+  driverName?: string;
+  date: string; // YYYY-MM-DD
+  odometerKm: number;
+  liters: number;
+  totalCostCents: number;
+  fuelType: VehicleFuelType;
+  stationName?: string;
+  fullTank: boolean;
+  transactionId?: string | null;
+  createdAt: string;
+}
+
+export type TrafficFineStatus = 'pending' | 'paid' | 'appealing';
+
+export interface TrafficFine {
+  id: string;
+  vehicleId: string;
+  driverEmployeeId?: string | null;
+  driverName?: string;
+  routeId?: string | null;
+  infractionDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD
+  description: string;
+  points: number;
+  amountCents: number;
+  status: TrafficFineStatus;
+  transactionId?: string | null;
   createdAt: string;
   updatedAt: string;
 }

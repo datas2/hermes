@@ -84,6 +84,29 @@ export function useFinanceData() {
     []
   );
   const boletos = useLiveQuery(() => db.boletos.orderBy('dueDate').toArray(), [], []);
+  const vehicles = useLiveQuery(() => db.vehicles.orderBy('code').toArray(), [], []);
+  const maintenancePlans = useLiveQuery(() => db.maintenancePlans.toArray(), [], []);
+  const vehicleMaintenances = useLiveQuery(
+    () => db.vehicleMaintenances.orderBy('updatedAt').reverse().toArray(),
+    [],
+    []
+  );
+  const vehicleChecklists = useLiveQuery(
+    () => db.vehicleChecklists.orderBy('createdAt').reverse().toArray(),
+    [],
+    []
+  );
+  const vehicleRoutes = useLiveQuery(
+    () => db.vehicleRoutes.orderBy('startedAt').reverse().toArray(),
+    [],
+    []
+  );
+  const fuelLogs = useLiveQuery(() => db.fuelLogs.orderBy('date').reverse().toArray(), [], []);
+  const trafficFines = useLiveQuery(
+    () => db.trafficFines.orderBy('dueDate').toArray(),
+    [],
+    []
+  );
 
   return {
     accounts,
@@ -123,6 +146,13 @@ export function useFinanceData() {
     fiscalInvoices,
     accessPolicies,
     auditLogs,
-    boletos
+    boletos,
+    vehicles,
+    maintenancePlans,
+    vehicleMaintenances,
+    vehicleChecklists,
+    vehicleRoutes,
+    fuelLogs,
+    trafficFines
   };
 }

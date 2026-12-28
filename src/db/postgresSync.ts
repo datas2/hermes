@@ -39,7 +39,14 @@ const SYNCED_TABLES = [
   'fiscalInvoices',
   'accessPolicies',
   'auditLogs',
-  'boletos'
+  'boletos',
+  'vehicles',
+  'maintenancePlans',
+  'vehicleMaintenances',
+  'vehicleChecklists',
+  'vehicleRoutes',
+  'fuelLogs',
+  'trafficFines'
 ] as const;
 
 let syncHooksInstalled = false;

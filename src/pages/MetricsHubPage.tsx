@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, HeartHandshake, HeartPulse, LineChart, Scale, ShoppingCart, Users } from 'lucide-react';
+import { BarChart3, HeartHandshake, HeartPulse, LineChart, Scale, ShoppingCart, Truck, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useFinanceData } from '../db/hooks';
 import { resolveEffectiveAccess } from '../lib/accessControl';
@@ -9,6 +9,7 @@ import { MetricsPage } from './MetricsPage';
 import { CommercialMetricsPage } from './CommercialMetricsPage';
 import { PurchasingMetricsPage } from './PurchasingMetricsPage';
 import { OperationsMetricsPage } from './OperationsMetricsPage';
+import { LogisticsMetricsPage } from './LogisticsMetricsPage';
 import { PeopleMetricsPage } from './PeopleMetricsPage';
 import { FiscalMetricsPage } from './FiscalMetricsPage';
 import { CompanyHealthPage } from './CompanyHealthPage';
@@ -18,6 +19,7 @@ type MetricsArea =
   | 'financeiro'
   | 'comercial'
   | 'operacoes'
+  | 'logistica'
   | 'compras'
   | 'pessoas'
   | 'fiscal';
@@ -48,6 +50,13 @@ export function MetricsHubPage() {
     taxObligations,
     fiscalInvoices,
     complianceDocs,
+    vehicles,
+    maintenancePlans,
+    vehicleMaintenances,
+    vehicleChecklists,
+    vehicleRoutes,
+    fuelLogs,
+    trafficFines,
     financeSettings
   } = useFinanceData();
   const effectiveAccess = useMemo(
@@ -81,6 +90,13 @@ export function MetricsHubPage() {
         taxObligations,
         fiscalInvoices,
         complianceDocs,
+        vehicles,
+        maintenancePlans,
+        vehicleMaintenances,
+        vehicleChecklists,
+        vehicleRoutes,
+        fuelLogs,
+        trafficFines,
         financeSettings,
         todayIso: today
       }),
@@ -107,6 +123,13 @@ export function MetricsHubPage() {
       taxObligations,
       fiscalInvoices,
       complianceDocs,
+      vehicles,
+      maintenancePlans,
+      vehicleMaintenances,
+      vehicleChecklists,
+      vehicleRoutes,
+      fuelLogs,
+      trafficFines,
       financeSettings,
       today
     ]
@@ -134,6 +157,7 @@ export function MetricsHubPage() {
     financeiro: { label: 'Financeiro', icon: BarChart3 },
     comercial: { label: 'Comercial & Unit Economics', icon: LineChart },
     operacoes: { label: 'Operações & CS', icon: HeartHandshake },
+    logistica: { label: 'Logística & Frota', icon: Truck },
     compras: { label: 'Compras & Suprimentos', icon: ShoppingCart },
     pessoas: { label: 'Pessoas & Folha', icon: Users },
     fiscal: { label: 'Fiscal & Tributário', icon: Scale }
@@ -233,6 +257,7 @@ export function MetricsHubPage() {
       {area === 'financeiro' && <MetricsPage />}
       {area === 'comercial' && <CommercialMetricsPage />}
       {area === 'operacoes' && <OperationsMetricsPage />}
+      {area === 'logistica' && <LogisticsMetricsPage />}
       {area === 'compras' && <PurchasingMetricsPage />}
       {area === 'pessoas' && <PeopleMetricsPage />}
       {area === 'fiscal' && <FiscalMetricsPage />}

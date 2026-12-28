@@ -24,6 +24,7 @@ import type {
   FiscalInvoice,
   KnowledgeArticle,
   LeaveRecord,
+  MaintenancePlan,
   MessageTemplate,
   NpsSurvey,
   OfxImport,
@@ -37,8 +38,14 @@ import type {
   SalaryAdjustment,
   SupportTicket,
   TaxObligation,
+  TrafficFine,
   Transaction,
-  WorkOrder
+  Vehicle,
+  VehicleChecklist,
+  VehicleMaintenance,
+  VehicleRoute,
+  WorkOrder,
+  FuelLog
 } from '../types/finance';
 
 export class HermesDB extends Dexie {
@@ -81,6 +88,13 @@ export class HermesDB extends Dexie {
   accessPolicies!: Table<AccessPolicy, string>;
   auditLogs!: Table<AuditLogEntry, string>;
   boletos!: Table<BoletoRecord, string>;
+  vehicles!: Table<Vehicle, string>;
+  maintenancePlans!: Table<MaintenancePlan, string>;
+  vehicleMaintenances!: Table<VehicleMaintenance, string>;
+  vehicleChecklists!: Table<VehicleChecklist, string>;
+  vehicleRoutes!: Table<VehicleRoute, string>;
+  fuelLogs!: Table<FuelLog, string>;
+  trafficFines!: Table<TrafficFine, string>;
 
   constructor() {
     super('hermes_finance_db');
@@ -520,6 +534,104 @@ export class HermesDB extends Dexie {
       auditLogs: 'id, timestamp, actorEmail',
       boletos: 'id, dueDate, status, updatedAt'
     });
+    this.version(17).stores({
+      accounts: 'id, name, type, active, updatedAt',
+      creditCards: 'id, name, accountId, active, updatedAt',
+      categories: 'id, name, dreGroup, type, active, updatedAt',
+      costCenters: 'id, name, code, active, updatedAt',
+      transactions:
+        'id, type, status, competenceDate, dueDate, settledDate, accountId, destinationAccountId, creditCardId, invoiceMonth, categoryId, costCenterId, partnerId, installmentGroupId, recurrenceGroupId, ofxFitId, ofxImportId, updatedAt',
+      attachments: 'id, transactionId, createdAt',
+      ofxImports: 'id, accountId, createdAt',
+      snapshots: 'id, &month, updatedAt',
+      partners: 'id, name, role, document, active, updatedAt',
+      budgets: 'id, month, categoryId, costCenterId, updatedAt',
+      closedMonths: 'month, closedAt',
+      financeSettings: 'id',
+      ofxRules: 'id, keyword, active, updatedAt',
+      catalogItems: 'id, name, type, active, updatedAt',
+      deals: 'id, stage, partnerId, source, nextFollowUpDate, ownerName, temperature, updatedAt',
+      dealActivities: 'id, dealId, createdAt',
+      messageTemplates: 'id, name, channel',
+      contracts: 'id, partnerId, status, endDate, updatedAt',
+      purchaseOrders: 'id, code, supplierId, status, expectedDeliveryDate, createdAt, updatedAt',
+      workOrders: 'id, code, stage, partnerId, dueDate, updatedAt',
+      employees: 'id, name, employmentType, active, updatedAt',
+      taxObligations: 'id, competenceMonth, dueDate, status, updatedAt',
+      complianceDocs: 'id, category, expiresAt, updatedAt',
+      tickets: 'id, code, partnerId, status, priority, slaDueAt, createdAt, updatedAt',
+      npsSurveys: 'id, partnerId, respondedAt, createdAt',
+      onboardings: 'id, partnerId, status, targetDate, updatedAt',
+      fieldVisits: 'id, partnerId, visitDate, status, updatedAt',
+      knowledgeArticles: 'id, category, title, updatedAt',
+      purchaseRequisitions: 'id, status, neededByDate, createdAt, updatedAt',
+      payrollRuns: 'id, &month, status, updatedAt',
+      leaveRecords: 'id, employeeId, type, status, startDate, updatedAt',
+      careerTracks: 'id, name, updatedAt',
+      oneOnOnes: 'id, employeeId, meetingDate, updatedAt',
+      certifications: 'id, employeeId, expiresAt, updatedAt',
+      salaryAdjustments: 'id, employeeId, effectiveDate, createdAt',
+      fiscalInvoices: 'id, type, direction, competenceMonth, issueDate, status, updatedAt',
+      accessPolicies: 'id, subjectType, subjectKey, active, updatedAt',
+      auditLogs: 'id, timestamp, actorEmail',
+      boletos: 'id, dueDate, status, updatedAt',
+      vehicles: 'id, code, plate, status, active, updatedAt',
+      maintenancePlans: 'id, vehicleId, active, updatedAt',
+      vehicleMaintenances: 'id, code, vehicleId, status, kind, scheduledDate, createdAt, updatedAt',
+      vehicleChecklists: 'id, vehicleId, plate, driverEmployeeId, overallStatus, createdAt',
+      vehicleRoutes: 'id, code, vehicleId, driverEmployeeId, status, startedAt, updatedAt',
+      fuelLogs: 'id, vehicleId, driverEmployeeId, date, createdAt',
+      trafficFines: 'id, vehicleId, driverEmployeeId, status, dueDate, updatedAt'
+    });
+    this.version(18).stores({
+      accounts: 'id, name, type, active, updatedAt',
+      creditCards: 'id, name, accountId, active, updatedAt',
+      categories: 'id, name, dreGroup, type, active, updatedAt',
+      costCenters: 'id, name, code, active, updatedAt',
+      transactions:
+        'id, type, status, competenceDate, dueDate, settledDate, accountId, destinationAccountId, creditCardId, invoiceMonth, categoryId, costCenterId, partnerId, installmentGroupId, recurrenceGroupId, ofxFitId, ofxImportId, updatedAt',
+      attachments: 'id, transactionId, createdAt',
+      ofxImports: 'id, accountId, createdAt',
+      snapshots: 'id, &month, updatedAt',
+      partners: 'id, name, role, document, active, updatedAt',
+      budgets: 'id, month, categoryId, costCenterId, updatedAt',
+      closedMonths: 'month, closedAt',
+      financeSettings: 'id',
+      ofxRules: 'id, keyword, active, updatedAt',
+      catalogItems: 'id, name, type, active, updatedAt',
+      deals: 'id, stage, partnerId, source, nextFollowUpDate, ownerName, temperature, updatedAt',
+      dealActivities: 'id, dealId, createdAt',
+      messageTemplates: 'id, name, channel',
+      contracts: 'id, partnerId, status, endDate, updatedAt',
+      purchaseOrders: 'id, code, supplierId, status, expectedDeliveryDate, createdAt, updatedAt',
+      workOrders: 'id, code, stage, partnerId, dueDate, updatedAt',
+      employees: 'id, name, employmentType, active, updatedAt',
+      taxObligations: 'id, competenceMonth, dueDate, status, updatedAt',
+      complianceDocs: 'id, category, expiresAt, updatedAt',
+      tickets: 'id, code, partnerId, status, priority, slaDueAt, createdAt, updatedAt',
+      npsSurveys: 'id, partnerId, respondedAt, createdAt',
+      onboardings: 'id, partnerId, status, targetDate, updatedAt',
+      fieldVisits: 'id, partnerId, visitDate, status, updatedAt',
+      knowledgeArticles: 'id, category, title, updatedAt',
+      purchaseRequisitions: 'id, status, neededByDate, createdAt, updatedAt',
+      payrollRuns: 'id, &month, status, updatedAt',
+      leaveRecords: 'id, employeeId, type, status, startDate, updatedAt',
+      careerTracks: 'id, name, updatedAt',
+      oneOnOnes: 'id, employeeId, meetingDate, updatedAt',
+      certifications: 'id, employeeId, expiresAt, updatedAt',
+      salaryAdjustments: 'id, employeeId, effectiveDate, createdAt',
+      fiscalInvoices: 'id, type, direction, competenceMonth, issueDate, status, updatedAt',
+      accessPolicies: 'id, subjectType, subjectKey, active, updatedAt',
+      auditLogs: 'id, timestamp, actorEmail',
+      boletos: 'id, dueDate, status, updatedAt',
+      vehicles: 'id, code, plate, status, active, updatedAt',
+      maintenancePlans: 'id, vehicleId, active, updatedAt',
+      vehicleMaintenances: 'id, code, vehicleId, status, kind, scheduledDate, createdAt, updatedAt',
+      vehicleChecklists: 'id, vehicleId, plate, driverEmployeeId, overallStatus, createdAt',
+      vehicleRoutes: 'id, code, vehicleId, driverEmployeeId, status, startedAt, updatedAt',
+      fuelLogs: 'id, vehicleId, driverEmployeeId, date, createdAt',
+      trafficFines: 'id, vehicleId, driverEmployeeId, status, dueDate, updatedAt'
+    });
   }
 }
 
@@ -746,7 +858,7 @@ interface SerializedAttachment {
 }
 
 export interface HermesBackupPayload {
-  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16;
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17;
   exportedAt: string;
   accounts: BankAccount[];
   creditCards: CreditCard[];
@@ -778,6 +890,13 @@ export interface HermesBackupPayload {
   knowledgeArticles?: KnowledgeArticle[];
   purchaseRequisitions?: PurchaseRequisition[];
   payrollRuns?: PayrollRun[];
+  vehicles?: Vehicle[];
+  maintenancePlans?: MaintenancePlan[];
+  vehicleMaintenances?: VehicleMaintenance[];
+  vehicleChecklists?: VehicleChecklist[];
+  vehicleRoutes?: VehicleRoute[];
+  fuelLogs?: FuelLog[];
+  trafficFines?: TrafficFine[];
   leaveRecords?: LeaveRecord[];
   careerTracks?: CareerTrack[];
   oneOnOnes?: OneOnOneMeeting[];
@@ -849,7 +968,14 @@ export async function exportBackupJson(): Promise<string> {
     fiscalInvoices,
     accessPolicies,
     auditLogs,
-    boletos
+    boletos,
+    vehicles,
+    maintenancePlans,
+    vehicleMaintenances,
+    vehicleChecklists,
+    vehicleRoutes,
+    fuelLogs,
+    trafficFines
   ] = await Promise.all([
     db.accounts.toArray(),
     db.creditCards.toArray(),
@@ -889,7 +1015,14 @@ export async function exportBackupJson(): Promise<string> {
     db.fiscalInvoices.toArray(),
     db.accessPolicies.toArray(),
     db.auditLogs.toArray(),
-    db.boletos.toArray()
+    db.boletos.toArray(),
+    db.vehicles.toArray(),
+    db.maintenancePlans.toArray(),
+    db.vehicleMaintenances.toArray(),
+    db.vehicleChecklists.toArray(),
+    db.vehicleRoutes.toArray(),
+    db.fuelLogs.toArray(),
+    db.trafficFines.toArray()
   ]);
 
   const serializedAttachments: SerializedAttachment[] = await Promise.all(
@@ -905,7 +1038,7 @@ export async function exportBackupJson(): Promise<string> {
   );
 
   const payload: HermesBackupPayload = {
-    version: 16,
+    version: 17,
     exportedAt: new Date().toISOString(),
     accounts,
     creditCards,
@@ -945,7 +1078,14 @@ export async function exportBackupJson(): Promise<string> {
     fiscalInvoices,
     accessPolicies,
     auditLogs,
-    boletos
+    boletos,
+    vehicles,
+    maintenancePlans,
+    vehicleMaintenances,
+    vehicleChecklists,
+    vehicleRoutes,
+    fuelLogs,
+    trafficFines
   };
 
   return JSON.stringify(payload, null, 2);
@@ -1012,7 +1152,14 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       db.fiscalInvoices,
       db.accessPolicies,
       db.auditLogs,
-      db.boletos
+      db.boletos,
+      db.vehicles,
+      db.maintenancePlans,
+      db.vehicleMaintenances,
+      db.vehicleChecklists,
+      db.vehicleRoutes,
+      db.fuelLogs,
+      db.trafficFines
     ],
     async () => {
       await Promise.all([
@@ -1054,7 +1201,14 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
         db.fiscalInvoices.clear(),
         db.accessPolicies.clear(),
         db.auditLogs.clear(),
-        db.boletos.clear()
+        db.boletos.clear(),
+        db.vehicles.clear(),
+        db.maintenancePlans.clear(),
+        db.vehicleMaintenances.clear(),
+        db.vehicleChecklists.clear(),
+        db.vehicleRoutes.clear(),
+        db.fuelLogs.clear(),
+        db.trafficFines.clear()
       ]);
 
       if (parsed.accounts?.length) await db.accounts.bulkPut(parsed.accounts);
@@ -1093,6 +1247,13 @@ export async function importBackupJson(jsonText: string): Promise<{ counts: Reco
       if (parsed.certifications?.length) await db.certifications.bulkPut(parsed.certifications);
       if (parsed.salaryAdjustments?.length) await db.salaryAdjustments.bulkPut(parsed.salaryAdjustments);
       if (parsed.fiscalInvoices?.length) await db.fiscalInvoices.bulkPut(parsed.fiscalInvoices);
+      if (parsed.vehicles?.length) await db.vehicles.bulkPut(parsed.vehicles);
+      if (parsed.maintenancePlans?.length) await db.maintenancePlans.bulkPut(parsed.maintenancePlans);
+      if (parsed.vehicleMaintenances?.length) await db.vehicleMaintenances.bulkPut(parsed.vehicleMaintenances);
+      if (parsed.vehicleChecklists?.length) await db.vehicleChecklists.bulkPut(parsed.vehicleChecklists);
+      if (parsed.vehicleRoutes?.length) await db.vehicleRoutes.bulkPut(parsed.vehicleRoutes);
+      if (parsed.fuelLogs?.length) await db.fuelLogs.bulkPut(parsed.fuelLogs);
+      if (parsed.trafficFines?.length) await db.trafficFines.bulkPut(parsed.trafficFines);
       if (parsed.accessPolicies?.length) await db.accessPolicies.bulkPut(parsed.accessPolicies);
       if (parsed.auditLogs?.length) await db.auditLogs.bulkPut(parsed.auditLogs);
       if (parsed.boletos?.length) await db.boletos.bulkPut(parsed.boletos);

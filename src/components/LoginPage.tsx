@@ -1,12 +1,18 @@
 import { useState } from 'react';
-import { AlertCircle, ShieldCheck, Sun, Moon } from 'lucide-react';
+import { AlertCircle, ClipboardCheck, ShieldCheck, Sun, Moon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 
-export function LoginPage() {
+interface LoginPageProps {
+  onOpenDriverPortal?: () => void;
+}
+
+export function LoginPage({ onOpenDriverPortal }: LoginPageProps) {
   const { health, authError, devLogin } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const [devRole, setDevRole] = useState<'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh'>('admin');
+  const [devRole, setDevRole] = useState<
+    'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh' | 'logistica'
+  >('admin');
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-6 relative">
@@ -75,7 +81,14 @@ export function LoginPage() {
                 value={devRole}
                 onChange={(e) =>
                   setDevRole(
-                    e.target.value as 'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh'
+                    e.target.value as
+                      | 'admin'
+                      | 'financeiro'
+                      | 'comercial'
+                      | 'compras'
+                      | 'operacoes'
+                      | 'rh'
+                      | 'logistica'
                   )
                 }
                 className="text-base rounded-lg surface-elevated px-2 py-1 text-primary-theme"
@@ -85,6 +98,7 @@ export function LoginPage() {
                 <option value="comercial">Comercial</option>
                 <option value="compras">Compras</option>
                 <option value="operacoes">Operações &amp; CS</option>
+                <option value="logistica">Logística &amp; Frota</option>
                 <option value="rh">RH &amp; Pessoas</option>
               </select>
             </div>
@@ -94,6 +108,19 @@ export function LoginPage() {
               className="w-full rounded-xl surface-elevated hover:border-cyan-500/50 py-2.5 px-4 text-base font-medium text-cyan-400 transition-colors"
             >
               Entrar como Dev ({devRole})
+            </button>
+          </div>
+        )}
+
+        {onOpenDriverPortal && (
+          <div className="mt-5 pt-4 border-t border-theme">
+            <button
+              type="button"
+              onClick={onOpenDriverPortal}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl surface-elevated hover:border-cyan-500/50 py-2.5 px-4 text-base font-semibold text-cyan-400 transition-colors"
+            >
+              <ClipboardCheck className="w-4 h-4" />
+              Checklist do Motorista (Sem Login)
             </button>
           </div>
         )}

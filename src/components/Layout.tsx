@@ -14,6 +14,7 @@ import {
   Settings,
   ShoppingCart,
   FolderKanban,
+  Truck,
   Users,
   Sun,
   Moon,
@@ -33,6 +34,7 @@ export type NavTab =
   | 'finance'
   | 'commercial'
   | 'operations'
+  | 'logistics'
   | 'purchasing'
   | 'people'
   | 'fiscal'
@@ -57,20 +59,21 @@ const NAV_ITEMS: Array<{
   id: NavTab;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  roles: Array<'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh'>;
+  roles: Array<'admin' | 'financeiro' | 'comercial' | 'compras' | 'operacoes' | 'rh' | 'logistica'>;
 }> = [
   { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard, roles: ['admin', 'financeiro'] },
   { id: 'finance', label: 'Financeiro', icon: Wallet, roles: ['admin', 'financeiro'] },
   { id: 'commercial', label: 'Comercial', icon: Briefcase, roles: ['admin', 'comercial'] },
-  { id: 'operations', label: 'Operações & CS', icon: ClipboardList, roles: ['admin', 'comercial', 'operacoes'] },
+  { id: 'operations', label: 'Operações & CS', icon: ClipboardList, roles: ['admin', 'comercial', 'operacoes', 'logistica'] },
+  { id: 'logistics', label: 'Logística & Frota', icon: Truck, roles: ['admin', 'operacoes', 'logistica'] },
   { id: 'purchasing', label: 'Compras', icon: ShoppingCart, roles: ['admin', 'compras'] },
   { id: 'people', label: 'Pessoas & Folha', icon: Users, roles: ['admin', 'financeiro', 'rh'] },
   { id: 'fiscal', label: 'Fiscal & Documentos', icon: CalendarCheck, roles: ['admin', 'financeiro'] },
-  { id: 'metrics', label: 'Métricas', icon: BarChart3, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh'] },
-  { id: 'registry', label: 'Cadastros', icon: FolderKanban, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes'] },
+  { id: 'metrics', label: 'Métricas', icon: BarChart3, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh', 'logistica'] },
+  { id: 'registry', label: 'Cadastros', icon: FolderKanban, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'logistica'] },
   { id: 'audit', label: 'Auditoria', icon: FileSearch, roles: ['admin'] },
   { id: 'settings', label: 'Configurações', icon: Settings, roles: ['admin', 'financeiro'] },
-  { id: 'help', label: 'Documentação', icon: HelpCircle, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh'] }
+  { id: 'help', label: 'Documentação', icon: HelpCircle, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh', 'logistica'] }
 ];
 
 export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
