@@ -6,12 +6,14 @@ import {
   Plus,
   PlusCircle,
   RefreshCw,
+  Sparkles,
   Trash2,
   Upload,
   Wand2
 } from 'lucide-react';
 import { db } from '../db/database';
 import { useFinanceData } from '../db/hooks';
+import { buildDemoOfxContent } from '../lib/demoSeed';
 import { decodeOfxBuffer, parseOfxContent, type ParsedOfx } from '../lib/ofxParser';
 import { matchOfxTransactions, type ReconciliationCandidate } from '../lib/reconciliation';
 import { matchOfxRule } from '../lib/ofxRules';
@@ -42,12 +44,7 @@ export function ReconciliationPage() {
   const [rowStates, setRowStates] = useState<Record<string, RowActionState>>({});
   const [importSummary, setImportSummary] = useState<string | null>(null);
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const buffer = await file.arrayBuffer();
-    const text = decodeOfxBuffer(buffer);
+  const processOfxText = (text: string, sourceFileName: string) => {
     const parsed = parseOfxContent(text);
     const accId = selectedAccountId || accounts[0]?.id || '';
     const matched = matchOfxTransactions(parsed.transactions, transactions, accId);
@@ -75,11 +72,24 @@ export function ReconciliationPage() {
       };
     }
 
-    setFileName(file.name);
+    setFileName(sourceFileName);
     setParsedOfx(parsed);
     setCandidates(matched);
     setRowStates(initStates);
     setImportSummary(null);
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const buffer = await file.arrayBuffer();
+    const text = decodeOfxBuffer(buffer);
+    processOfxText(text, file.name);
+  };
+
+  const handleLoadDemoOfx = () => {
+    processOfxText(buildDemoOfxContent(), 'extrato-demo-itau.ofx');
   };
 
   const updateRowState = (fitId: string, patch: Partial<RowActionState>) => {
@@ -234,6 +244,15 @@ export function ReconciliationPage() {
                 </option>
               ))}
             </select>
+
+            <button
+              type="button"
+              onClick={handleLoadDemoOfx}
+              className="inline-flex items-center gap-2 rounded-xl surface-elevated text-amber-400 font-semibold text-base px-4 py-2.5 transition-colors"
+            >
+              <Sparkles className="w-4 h-4" />
+              Carregar Extrato Demo
+            </button>
 
             <label className="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold text-base px-4 py-2.5 transition-colors">
               <Upload className="w-4 h-4" />
