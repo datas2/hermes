@@ -15,7 +15,7 @@ export function Modal({
   onClose,
   title,
   subtitle,
-  maxWidthClass = 'max-w-xl',
+  maxWidthClass = 'max-w-3xl',
   children
 }: ModalProps) {
   useEffect(() => {

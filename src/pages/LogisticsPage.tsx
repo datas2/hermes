@@ -2845,6 +2845,7 @@ export function LogisticsPage() {
         open={Boolean(viewingChecklist)}
         onClose={() => setViewingChecklist(null)}
         title={`Respostas do Checklist — ${viewingChecklist?.plate || ''}`}
+        maxWidthClass="max-w-4xl"
       >
         {viewingChecklist && (
           <div className="space-y-4 text-base">
@@ -2936,6 +2937,7 @@ export function LogisticsPage() {
         open={Boolean(manifestRoute)}
         onClose={() => setManifestRouteId(null)}
         title={`Manifesto & Embarque — ${manifestRoute?.code || ''}`}
+        maxWidthClass="max-w-4xl"
       >
         {manifestRoute && (() => {
           const v = vehicles.find((item) => item.id === manifestRoute.vehicleId);
