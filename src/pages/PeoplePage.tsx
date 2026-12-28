@@ -85,6 +85,7 @@ export function PeoplePage() {
   const [benefitsInput, setBenefitsInput] = useState('0,00');
   const [vtInput, setVtInput] = useState('0,00');
   const [dependentsInput, setDependentsInput] = useState('0');
+  const [commissionInput, setCommissionInput] = useState('0');
   const [costCenterId, setCostCenterId] = useState('cc-geral');
   const [admissionDate, setAdmissionDate] = useState(today);
   const [rawDocument, setRawDocument] = useState('');
@@ -146,6 +147,7 @@ export function PeoplePage() {
     setBenefitsInput('0,00');
     setVtInput('0,00');
     setDependentsInput('0');
+    setCommissionInput('0');
     setCostCenterId(costCenters[0]?.id || 'cc-geral');
     setAdmissionDate(today);
     setRawDocument('');
@@ -165,6 +167,7 @@ export function PeoplePage() {
     setBenefitsInput(((emp.benefitsCents || 0) / 100).toFixed(2).replace('.', ','));
     setVtInput(((emp.transportVoucherCents || 0) / 100).toFixed(2).replace('.', ','));
     setDependentsInput(String(emp.dependentsCount || 0));
+    setCommissionInput(String(emp.commissionPercent || 0));
     setCostCenterId(emp.costCenterId || 'cc-geral');
     setAdmissionDate(emp.admissionDate);
     setRawDocument('');
@@ -180,6 +183,9 @@ export function PeoplePage() {
     const benefitsCents = parseBRLInput(benefitsInput);
     const transportVoucherCents = parseBRLInput(vtInput);
     const dependentsCount = Math.max(0, Math.floor(Number(dependentsInput) || 0));
+    const commissionPercent = isHrOrAdmin
+      ? Math.max(0, Math.min(50, Number(commissionInput) || 0))
+      : editingEmp?.commissionPercent || 0;
     const now = new Date().toISOString();
 
     let documentMasked = editingEmp?.documentMasked;
@@ -200,6 +206,7 @@ export function PeoplePage() {
       benefitsCents,
       transportVoucherCents,
       dependentsCount,
+      commissionPercent,
       costCenterId: costCenterId || null,
       admissionDate,
       terminationDate: editingEmp?.terminationDate,
@@ -682,6 +689,22 @@ export function PeoplePage() {
                 className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-secondary-theme mb-1">
+              Comissão Comercial (%) — editável apenas por Admin e RH
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={50}
+              step="0.5"
+              disabled={!isHrOrAdmin}
+              value={commissionInput}
+              onChange={(e) => setCommissionInput(e.target.value)}
+              className="w-full sm:w-48 surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme disabled:opacity-60"
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -378,6 +378,7 @@ export type LeadTemperature = 'cold' | 'warm' | 'hot';
 
 export interface Deal {
   id: string;
+  code?: string;
   title: string;
   partnerId?: string | null;
   contactName?: string;
@@ -425,19 +426,23 @@ export interface MessageTemplate {
   updatedAt: string;
 }
 
-export type ContractStatus = 'active' | 'renewing' | 'cancelled';
+export type ContractStatus = 'negotiating' | 'review' | 'active' | 'renewing' | 'cancelled';
+export type ContractRecurrence = 'unica' | 'semanal' | 'mensal' | 'trimestral' | 'semestral';
 
 export interface CustomerContract {
   id: string;
+  code?: string;
   dealId?: string | null;
   partnerId: string;
   title: string;
   monthlyValueCents: number;
+  recurrence?: ContractRecurrence;
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
   adjustmentIndex?: string; // IPCA, IGP-M, Fixo
   status: ContractStatus;
   churnReason?: string;
+  cancelledBy?: string;
   cancelledAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -651,6 +656,7 @@ export interface Employee {
   benefitsCents?: number;
   transportVoucherCents?: number;
   dependentsCount?: number;
+  commissionPercent?: number;
   costCenterId?: string | null;
   careerTrackId?: string | null;
   careerLevelOrder?: number;

@@ -68,6 +68,8 @@ export function CrmPage() {
   const { user } = useAuth();
   const {
     deals,
+    contracts,
+    employees,
     partners,
     catalogItems,
     accounts,
@@ -77,6 +79,23 @@ export function CrmPage() {
     financeSettings
   } = useFinanceData();
   const today = todayISO();
+
+  const nextProposalCode = useMemo(() => {
+    let maxNum = 0;
+    for (const d of deals) {
+      const m = (d.code || '').match(/^PRO-(\d+)$/i);
+      if (m) maxNum = Math.max(maxNum, Number(m[1]) || 0);
+    }
+    return `PRO-${maxNum + 1}`;
+  }, [deals]);
+
+  const loggedUserCommission = useMemo(() => {
+    const emailLower = user?.email?.trim().toLowerCase();
+    const emp = employees.find(
+      (e) => e.active && emailLower && e.email?.trim().toLowerCase() === emailLower
+    );
+    return emp?.commissionPercent ?? 0;
+  }, [employees, user?.email]);
   const [viewMode, setViewMode] = useState<'kanban' | 'won' | 'lost'>('kanban');
   const [searchQuery, setSearchQuery] = useState('');
   const [tempFilter, setTempFilter] = useState<'all' | LeadTemperature>('all');
@@ -87,6 +106,7 @@ export function CrmPage() {
   // Deal form modal
   const [modalOpen, setModalOpen] = useState(false);
   const [editingDealId, setEditingDealId] = useState<string | null>(null);
+  const [dealCode, setDealCode] = useState('');
   const [title, setTitle] = useState('');
   const [partnerId, setPartnerId] = useState('');
   const [contactName, setContactName] = useState('');
@@ -183,12 +203,13 @@ export function CrmPage() {
 
   const openNewDeal = () => {
     setEditingDealId(null);
+    setDealCode(nextProposalCode);
     setTitle('');
     setPartnerId('');
     setContactName('');
     setContactPhone('');
     setContactEmail('');
-    setOwnerName(user?.name || '');
+    setOwnerName(user?.name || user?.email || '');
     setTemperature('warm');
     setStage('lead');
     setSource('prospeccao_ativa');
@@ -197,7 +218,7 @@ export function CrmPage() {
     setPaymentType('cash');
     setInstallmentsCount(1);
     setRecurringMonths(12);
-    setCommissionPercent(0);
+    setCommissionPercent(loggedUserCommission);
     setNextFollowUpDate(today);
     setNextFollowUpChannel('whatsapp');
     setNotes('');
@@ -206,12 +227,13 @@ export function CrmPage() {
 
   const openEditDeal = (d: Deal) => {
     setEditingDealId(d.id);
+    setDealCode(d.code || 'PRO-—');
     setTitle(d.title);
     setPartnerId(d.partnerId || '');
     setContactName(d.contactName || '');
     setContactPhone(d.contactPhone || '');
     setContactEmail(d.contactEmail || '');
-    setOwnerName(d.ownerName || '');
+    setOwnerName(d.ownerName || user?.name || user?.email || '');
     setTemperature(d.temperature || 'warm');
     setStage(d.stage);
     setSource(d.source);
@@ -268,14 +290,21 @@ export function CrmPage() {
     e.preventDefault();
     if (!title.trim()) return;
     const now = new Date().toISOString();
+    const existingDeal = editingDealId ? deals.find((d) => d.id === editingDealId) : undefined;
+    const immutableOwnerName =
+      existingDeal?.ownerName || user?.name || user?.email || ownerName.trim() || undefined;
+    const immutableOwnerEmail = existingDeal?.ownerEmail || user?.email;
+    const immutableCommission = existingDeal ? existingDeal.commissionPercent : loggedUserCommission;
+
     const payload: Omit<Deal, 'id' | 'createdAt'> = {
+      code: existingDeal?.code || nextProposalCode,
       title: title.trim(),
       partnerId: partnerId || null,
       contactName: contactName.trim() || undefined,
       contactPhone: contactPhone.trim() || undefined,
       contactEmail: contactEmail.trim() || undefined,
-      ownerName: ownerName.trim() || undefined,
-      ownerEmail: user?.email,
+      ownerName: immutableOwnerName,
+      ownerEmail: immutableOwnerEmail,
       temperature,
       stage,
       source,
@@ -284,7 +313,7 @@ export function CrmPage() {
       paymentType,
       installmentsCount,
       recurringMonths,
-      commissionPercent,
+      commissionPercent: immutableCommission,
       nextFollowUpDate: nextFollowUpDate || undefined,
       nextFollowUpChannel,
       notes: notes.trim() || undefined,
@@ -361,17 +390,28 @@ export function CrmPage() {
         for (const st of stockUpdates) {
           await db.catalogItems.update(st.id, { stockQty: st.newStockQty, updatedAt: now });
         }
-        if (totals.recurringMonthlyCents > 0 && !deal.convertedToFinanceAt) {
+        if (!deal.convertedToFinanceAt) {
+          let maxCtr = 0;
+          for (const c of contracts) {
+            const m = (c.code || '').match(/^CTR-(\d+)$/i);
+            if (m) maxCtr = Math.max(maxCtr, Number(m[1]) || 0);
+          }
+          const contractValue =
+            totals.recurringMonthlyCents > 0
+              ? totals.recurringMonthlyCents
+              : totals.grandTotalCents;
           await db.contracts.put({
             id: crypto.randomUUID(),
+            code: `CTR-${maxCtr + 1}`,
             dealId: deal.id,
             partnerId: finalPartnerId,
             title: deal.title,
-            monthlyValueCents: totals.recurringMonthlyCents,
+            monthlyValueCents: contractValue,
+            recurrence: deal.paymentType === 'recurring' ? 'mensal' : 'unica',
             startDate: today,
             endDate: addMonthsISO(today, Math.max(1, deal.recurringMonths || 12)),
             adjustmentIndex: 'IPCA',
-            status: 'active',
+            status: 'negotiating',
             createdAt: now,
             updatedAt: now
           });
@@ -399,7 +439,7 @@ export function CrmPage() {
           });
         }
         await db.deals.update(deal.id, {
-          stage: 'won',
+          stage: 'negotiation',
           partnerId: finalPartnerId,
           wonAt: today,
           convertedToFinanceAt: deal.convertedToFinanceAt || now,
@@ -409,9 +449,7 @@ export function CrmPage() {
     );
 
     setFeedback(
-      `Venda "${deal.title}" ganha! ${generatedTxs.length} lançamento(s) gerado(s) no Contas a Receber.${
-        stockUpdates.length > 0 ? ` Estoque atualizado em ${stockUpdates.length} produto(s).` : ''
-      }`
+      `Proposta "${deal.title}" ganha! Card movido para Negociação e contrato gerado em "Aguardando Negociação".`
     );
   };
 
@@ -1000,9 +1038,15 @@ export function CrmPage() {
         maxWidthClass="max-w-3xl"
       >
         <form onSubmit={(e) => void handleSaveDeal(e)} className="space-y-4 text-base">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-secondary-theme mb-1">Código da Proposta</label>
+              <div className="w-full surface-elevated rounded-xl px-3 py-2 font-mono font-bold text-cyan-400">
+                {editingDealId ? dealCode : nextProposalCode}
+              </div>
+            </div>
             <div className="sm:col-span-2">
-              <label className="block text-secondary-theme mb-1">Título da Oportunidade</label>
+              <label className="block text-secondary-theme mb-1">Título da Oportunidade *</label>
               <input
                 required
                 type="text"
@@ -1069,13 +1113,14 @@ export function CrmPage() {
             )}
 
             <div>
-              <label className="block text-secondary-theme mb-1">Vendedor Responsável</label>
+              <label className="block text-secondary-theme mb-1">
+                Vendedor Responsável (imutável)
+              </label>
               <input
                 type="text"
+                readOnly
                 value={ownerName}
-                onChange={(e) => setOwnerName(e.target.value)}
-                placeholder="Ex: Augusto"
-                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-secondary-theme opacity-80 cursor-not-allowed"
               />
             </div>
 
@@ -1262,15 +1307,14 @@ export function CrmPage() {
               />
             </div>
             <div>
-              <label className="block text-secondary-theme mb-1">Comissão (%)</label>
+              <label className="block text-secondary-theme mb-1">
+                Comissão (%) — ficha do colaborador
+              </label>
               <input
                 type="number"
-                min={0}
-                max={50}
-                step={0.5}
+                readOnly
                 value={commissionPercent}
-                onChange={(e) => setCommissionPercent(Number(e.target.value) || 0)}
-                className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                className="w-full surface-elevated rounded-xl px-3 py-2 text-secondary-theme opacity-80 cursor-not-allowed"
               />
             </div>
           </div>
