@@ -21,6 +21,7 @@ import { db } from '../db/database';
 import { logAuditEvent } from '../lib/auditLogger';
 import { extractMlItemIdFromUrl, type MlListing } from '../lib/mercadoLivre';
 import { buildFormattedDocumentHtml, openFormattedPdfWindow } from '../lib/pdfDocument';
+import { Modal } from './Modal';
 import {
   appendPurchaseAuditEvent,
   areAllPurchaseItemsReceived,
@@ -1564,46 +1565,62 @@ export function PurchaseOrderWorkflowModal({
         )}
       </div>
 
-      {/* Cancelamento com Motivo Obrigatório (até 120 chars) */}
-      {po.status !== 'received' && po.status !== 'cancelled' && (
+      {/* Cancelamento com Motivo Obrigatório (somente em Cotação ou Aguardando Aprovação) */}
+      {(po.status === 'quotation' || po.status === 'pending_approval') && (
         <div className="pt-2 border-t border-theme">
-          {!cancelOpen ? (
-            <button
-              type="button"
-              onClick={() => setCancelOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/15 text-rose-400 font-semibold"
-            >
-              <XCircle className="w-4 h-4" />
-              Cancelar Pedido
-            </button>
-          ) : (
-            <form onSubmit={(e) => void handleConfirmCancel(e)} className="flex flex-wrap gap-2">
-              <input
-                type="text"
-                required
-                maxLength={120}
-                placeholder="Motivo do cancelamento (máx. 120 caracteres)"
-                value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
-                className="flex-1 min-w-[240px] surface-elevated rounded-xl px-3 py-2 text-primary-theme"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-rose-500 text-slate-950 font-semibold"
-              >
-                Confirmar Cancelamento
-              </button>
-              <button
-                type="button"
-                onClick={() => setCancelOpen(false)}
-                className="px-3 py-2 rounded-xl surface-elevated text-secondary-theme"
-              >
-                Voltar
-              </button>
-            </form>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              setCancelReason('');
+              setCancelOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/15 text-rose-400 font-semibold"
+          >
+            <XCircle className="w-4 h-4" />
+            Cancelar Pedido
+          </button>
         </div>
       )}
+
+      <Modal
+        open={cancelOpen}
+        onClose={() => setCancelOpen(false)}
+        title={`Cancelar Pedido ${po.code}`}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={(e) => void handleConfirmCancel(e)} className="space-y-4 text-base">
+          <div>
+            <label className="block text-secondary-theme mb-1">
+              Motivo do cancelamento (máx. 120 caracteres) *
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={120}
+              placeholder="Descreva o motivo do cancelamento"
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+            />
+            <div className="text-secondary-theme text-right mt-1">{cancelReason.length}/120</div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setCancelOpen(false)}
+              className="px-4 py-2 rounded-xl surface-elevated text-secondary-theme"
+            >
+              Voltar
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-rose-500 text-slate-950 font-semibold"
+            >
+              Confirmar Cancelamento
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

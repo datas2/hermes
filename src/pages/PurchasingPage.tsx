@@ -125,6 +125,10 @@ export function PurchasingPage() {
   const [receiptPartial, setReceiptPartial] = useState(false);
   const [receiptNotes, setReceiptNotes] = useState('');
 
+  // Cancelamento Modal (somente em quotation / pending_approval)
+  const [cancellingPo, setCancellingPo] = useState<PurchaseOrder | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+
   const partnerMap = useMemo(() => new Map(partners.map((p) => [p.id, p])), [partners]);
 
   const lowStockProducts = useMemo(
@@ -341,12 +345,33 @@ export function PurchasingPage() {
     setFeedback(`Pedido ${po.code} aceito por ${user.name || user.email} e enviado para execução!`);
   };
 
-  const handleRejectPo = async (po: PurchaseOrder) => {
-    await db.purchaseOrders.update(po.id, {
+  const openCancelPoModal = (po: PurchaseOrder) => {
+    setCancellingPo(po);
+    setCancelReason('');
+  };
+
+  const handleConfirmCancelPo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancellingPo || !cancelReason.trim()) return;
+    const now = new Date().toISOString();
+    const actor = user?.email || user?.name || 'usuário';
+    const reason120 = cancelReason.trim().slice(0, 120);
+    await db.purchaseOrders.update(cancellingPo.id, {
       status: 'cancelled',
-      updatedAt: new Date().toISOString()
+      cancelledBy: actor,
+      cancelledAt: now,
+      cancellationReason: reason120,
+      auditTrail: appendPurchaseAuditEvent(cancellingPo.auditTrail, {
+        step: 'cancelled',
+        action: 'Pedido Cancelado',
+        actor,
+        details: reason120
+      }),
+      updatedAt: now
     });
-    setFeedback(`Pedido ${po.code} rejeitado/cancelado.`);
+    setFeedback(`Pedido ${cancellingPo.code} cancelado por ${actor}.`);
+    setCancellingPo(null);
+    setCancelReason('');
   };
 
   const handleSendPo = async (po: PurchaseOrder) => {
@@ -526,11 +551,11 @@ export function PurchasingPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleRejectPo(po)}
+                        onClick={() => openCancelPoModal(po)}
                         className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-400 font-semibold"
                       >
                         <XCircle className="w-4 h-4" />
-                        Rejeitar
+                        Cancelar Pedido
                       </button>
                     </>
                   ) : (
@@ -706,11 +731,11 @@ export function PurchasingPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => void handleRejectPo(po)}
+                                onClick={() => openCancelPoModal(po)}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/20 text-rose-400 font-semibold hover:bg-rose-500/30"
                               >
                                 <XCircle className="w-3.5 h-3.5" />
-                                Rejeitar
+                                Cancelar
                               </button>
                             </>
                           )}
@@ -724,28 +749,26 @@ export function PurchasingPage() {
                               Receber
                             </button>
                           )}
+                          {po.status === 'quotation' && (
+                            <button
+                              type="button"
+                              onClick={() => openCancelPoModal(po)}
+                              title="Cancelar Pedido"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-400 font-semibold hover:bg-rose-500/25"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              Cancelar
+                            </button>
+                          )}
                           {po.status !== 'received' && po.status !== 'cancelled' && (
-                            <>
-                              {po.status !== 'pending_approval' && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleRejectPo(po)}
-                                  title="Cancelar / Rejeitar Pedido"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-400 font-semibold hover:bg-rose-500/25"
-                                >
-                                  <XCircle className="w-3.5 h-3.5" />
-                                  Cancelar
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => openEditPo(po)}
-                                title="Editar"
-                                className="p-1.5 rounded-lg text-secondary-theme hover:text-primary-theme"
-                              >
-                                <Pencil className="w-4 h-4" />
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              onClick={() => openEditPo(po)}
+                              title="Editar"
+                              className="p-1.5 rounded-lg text-secondary-theme hover:text-primary-theme"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
                           )}
                           <button
                             type="button"
@@ -1260,6 +1283,49 @@ export function PurchasingPage() {
             onFeedback={(msg) => setFeedback(msg)}
           />
         )}
+      </Modal>
+
+      {/* Modal Cancelamento de Pedido (somente em Cotação / Aguardando Aprovação) */}
+      <Modal
+        open={Boolean(cancellingPo)}
+        onClose={() => setCancellingPo(null)}
+        title={cancellingPo ? `Cancelar Pedido ${cancellingPo.code}` : 'Cancelar Pedido'}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={(e) => void handleConfirmCancelPo(e)} className="space-y-4 text-base">
+          <div>
+            <label className="block text-secondary-theme mb-1">
+              Motivo do cancelamento (máx. 120 caracteres) *
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={120}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="Descreva o motivo do cancelamento"
+              className="w-full surface-elevated rounded-xl px-3.5 py-2.5 text-primary-theme"
+            />
+            <div className="text-secondary-theme text-right mt-1">
+              {cancelReason.length}/120
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setCancellingPo(null)}
+              className="px-4 py-2 rounded-xl surface-elevated text-secondary-theme"
+            >
+              Voltar
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-rose-500 text-slate-950 font-semibold"
+            >
+              Confirmar Cancelamento
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );
