@@ -83,6 +83,23 @@ export function SettingsPage() {
   const [defaultContractAdjustmentIndex, setDefaultContractAdjustmentIndex] = useState<
     'IPCA' | 'IGP-M' | 'INPC' | 'Fixo'
   >(() => financeSettings?.defaultContractAdjustmentIndex ?? 'IPCA');
+  const [logisticsMaintWarnKm, setLogisticsMaintWarnKm] = useState(
+    () => financeSettings?.logisticsMaintWarnKm ?? 1000
+  );
+  const [logisticsMaintWarnDays, setLogisticsMaintWarnDays] = useState(
+    () => financeSettings?.logisticsMaintWarnDays ?? 15
+  );
+  const [logisticsFuelDropPct, setLogisticsFuelDropPct] = useState(
+    () => financeSettings?.logisticsFuelDropPct ?? 15
+  );
+  const [logisticsDocWarnDays, setLogisticsDocWarnDays] = useState(
+    () => financeSettings?.logisticsDocWarnDays ?? 30
+  );
+  const [logisticsBenchmarkInput, setLogisticsBenchmarkInput] = useState(() =>
+    ((financeSettings?.logisticsCorrectiveBenchmarkCents ?? 950_00) / 100)
+      .toFixed(2)
+      .replace('.', ',')
+  );
   const [slaCritical, setSlaCritical] = useState(
     () => financeSettings?.slaPolicy?.criticalHours ?? 4
   );
@@ -255,6 +272,11 @@ export function SettingsPage() {
       crmStalledDays: Math.max(1, Math.min(90, crmStalledDays)),
       commercialTargetMarginPct: Math.max(0, Math.min(100, commercialTargetMarginPct)),
       defaultContractAdjustmentIndex,
+      logisticsMaintWarnKm: Math.max(100, logisticsMaintWarnKm),
+      logisticsMaintWarnDays: Math.max(1, logisticsMaintWarnDays),
+      logisticsFuelDropPct: Math.max(5, Math.min(80, logisticsFuelDropPct)),
+      logisticsDocWarnDays: Math.max(1, logisticsDocWarnDays),
+      logisticsCorrectiveBenchmarkCents: Math.max(0, parseBRLInput(logisticsBenchmarkInput)),
       purchaseApprovalLimitCents: parseBRLInput(approvalLimitInput),
       stockCoverageAlertDays: Math.max(1, Math.min(365, stockAlertDays)),
       inactivityTimeoutMinutes: Math.max(0, inactivityMinutes),
@@ -817,6 +839,56 @@ export function SettingsPage() {
                     <option value="INPC">INPC</option>
                     <option value="Fixo">Fixo</option>
                   </select>
+                </div>
+                <div>
+                  <label className="block text-secondary-theme mb-1">Revisão Frota (km)</label>
+                  <input
+                    type="number"
+                    min={100}
+                    value={logisticsMaintWarnKm}
+                    onChange={(e) => setLogisticsMaintWarnKm(Number(e.target.value) || 1000)}
+                    className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                  />
+                </div>
+                <div>
+                  <label className="block text-secondary-theme mb-1">Revisão Frota (dias)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={logisticsMaintWarnDays}
+                    onChange={(e) => setLogisticsMaintWarnDays(Number(e.target.value) || 15)}
+                    className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                  />
+                </div>
+                <div>
+                  <label className="block text-secondary-theme mb-1">Queda km/L Alerta (%)</label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={80}
+                    value={logisticsFuelDropPct}
+                    onChange={(e) => setLogisticsFuelDropPct(Number(e.target.value) || 15)}
+                    className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                  />
+                </div>
+                <div>
+                  <label className="block text-secondary-theme mb-1">Alerta Docs/CNH (dias)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={logisticsDocWarnDays}
+                    onChange={(e) => setLogisticsDocWarnDays(Number(e.target.value) || 30)}
+                    className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                  />
+                </div>
+                <div>
+                  <label className="block text-secondary-theme mb-1">Benchmark Corretiva (R$)</label>
+                  <input
+                    type="text"
+                    value={logisticsBenchmarkInput}
+                    onChange={(e) => setLogisticsBenchmarkInput(e.target.value)}
+                    className="w-full surface-elevated rounded-xl px-3 py-2 text-primary-theme"
+                  />
                 </div>
               </div>
 

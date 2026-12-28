@@ -283,6 +283,11 @@ export interface FinanceSettings {
   crmStalledDays?: number;
   defaultContractAdjustmentIndex?: 'IPCA' | 'IGP-M' | 'INPC' | 'Fixo';
   commercialTargetMarginPct?: number;
+  logisticsMaintWarnKm?: number;
+  logisticsMaintWarnDays?: number;
+  logisticsFuelDropPct?: number;
+  logisticsDocWarnDays?: number;
+  logisticsCorrectiveBenchmarkCents?: number;
   purchaseApprovalLimitCents?: number;
   stockCoverageAlertDays?: number;
   payrollTaxRegime?: PayrollTaxRegime;

@@ -113,6 +113,10 @@ export function LogisticsPage() {
         fuelLogs,
         fines: trafficFines,
         employees,
+        transactions,
+        warnKm: financeSettings?.logisticsMaintWarnKm ?? 1000,
+        warnDays: financeSettings?.logisticsMaintWarnDays ?? 15,
+        docWarnDays: financeSettings?.logisticsDocWarnDays ?? 30,
         today
       }),
     [
@@ -124,6 +128,8 @@ export function LogisticsPage() {
       fuelLogs,
       trafficFines,
       employees,
+      transactions,
+      financeSettings,
       today
     ]
   );
@@ -137,9 +143,20 @@ export function LogisticsPage() {
         routes: vehicleRoutes,
         fuelLogs,
         employees,
+        fuelDropPct: financeSettings?.logisticsFuelDropPct ?? 15,
+        correctiveBenchmarkCents: financeSettings?.logisticsCorrectiveBenchmarkCents ?? 950_00,
         today
       }),
-    [vehicles, vehicleChecklists, vehicleMaintenances, vehicleRoutes, fuelLogs, employees, today]
+    [
+      vehicles,
+      vehicleChecklists,
+      vehicleMaintenances,
+      vehicleRoutes,
+      fuelLogs,
+      employees,
+      financeSettings,
+      today
+    ]
   );
 
   const [viewingChecklist, setViewingChecklist] = useState<VehicleChecklist | null>(null);

@@ -24,7 +24,9 @@ export function LogisticsMetricsPage() {
     vehicleRoutes,
     fuelLogs,
     trafficFines,
-    employees
+    transactions,
+    employees,
+    financeSettings
   } = useFinanceData();
   const today = todayISO();
   const [subTab, setSubTab] = useState<LogisticsMetricsTab>('fleet');
@@ -40,6 +42,10 @@ export function LogisticsMetricsPage() {
         fuelLogs,
         fines: trafficFines,
         employees,
+        transactions,
+        warnKm: financeSettings?.logisticsMaintWarnKm ?? 1000,
+        warnDays: financeSettings?.logisticsMaintWarnDays ?? 15,
+        docWarnDays: financeSettings?.logisticsDocWarnDays ?? 30,
         today
       }),
     [
@@ -51,6 +57,8 @@ export function LogisticsMetricsPage() {
       fuelLogs,
       trafficFines,
       employees,
+      transactions,
+      financeSettings,
       today
     ]
   );
@@ -64,9 +72,20 @@ export function LogisticsMetricsPage() {
         routes: vehicleRoutes,
         fuelLogs,
         employees,
+        fuelDropPct: financeSettings?.logisticsFuelDropPct ?? 15,
+        correctiveBenchmarkCents: financeSettings?.logisticsCorrectiveBenchmarkCents ?? 950_00,
         today
       }),
-    [vehicles, vehicleChecklists, vehicleMaintenances, vehicleRoutes, fuelLogs, employees, today]
+    [
+      vehicles,
+      vehicleChecklists,
+      vehicleMaintenances,
+      vehicleRoutes,
+      fuelLogs,
+      employees,
+      financeSettings,
+      today
+    ]
   );
 
   return (
@@ -189,6 +208,59 @@ export function LogisticsMetricsPage() {
               </p>
             </div>
           </div>
+
+          {/* Transporte Escolar & Passageiros */}
+          {metrics.passengerRoutesCount > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="surface-card rounded-2xl p-5">
+                <div className="text-secondary-theme text-base">Ocupação Média (Assentos)</div>
+                <p className="text-2xl font-bold text-cyan-400 mt-2">
+                  {metrics.avgSeatOccupancyPct !== null ? `${metrics.avgSeatOccupancyPct}%` : '—'}
+                </p>
+                <p className="text-base text-muted-theme mt-1">
+                  {metrics.passengerRoutesCount} viagem(ns) escolar / excursão
+                </p>
+              </div>
+
+              <div className="surface-card rounded-2xl p-5">
+                <div className="text-secondary-theme text-base">Receita Passageiros</div>
+                <p className="text-2xl font-bold text-emerald-400 mt-2">
+                  {formatBRL(metrics.passengerPaidCents)}
+                </p>
+                <p className="text-base text-muted-theme mt-1">
+                  Previsto: {formatBRL(metrics.passengerExpectedCents)}
+                </p>
+              </div>
+
+              <div className="surface-card rounded-2xl p-5">
+                <div className="text-secondary-theme text-base">Pendente / Inadimplência</div>
+                <p className="text-2xl font-bold text-amber-400 mt-2">
+                  {formatBRL(metrics.passengerPendingCents + metrics.passengerOverdueCents)}
+                </p>
+                <p className="text-base text-muted-theme mt-1">
+                  Vencido: {formatBRL(metrics.passengerOverdueCents)} (
+                  {metrics.passengerDefaultRatePct !== null
+                    ? `${metrics.passengerDefaultRatePct}%`
+                    : '0%'}
+                  )
+                </p>
+              </div>
+
+              <div className="surface-card rounded-2xl p-5">
+                <div className="text-secondary-theme text-base">Resultado Frota Passageiros</div>
+                <p
+                  className={`text-2xl font-bold mt-2 ${
+                    metrics.passengerNetResultCents >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                  }`}
+                >
+                  {formatBRL(metrics.passengerNetResultCents)}
+                </p>
+                <p className="text-base text-muted-theme mt-1">
+                  Receita paga menos comb., manut. e multas
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Saúde por Veículo */}
           <div className="surface-card rounded-2xl p-5 space-y-3">
