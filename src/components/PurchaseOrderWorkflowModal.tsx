@@ -31,6 +31,7 @@ import {
   detectStoreFromUrl,
   findSimilarPreviousItemQuotes,
   generatePayablesFromPurchaseOrder,
+  isValidCorreiosTrackingCode,
   validateThreeDistinctPriceLinks
 } from '../lib/purchasing';
 import { addDaysISO, formatBRL, formatDateBR, parseBRLInput, todayISO } from '../lib/format';
@@ -48,17 +49,23 @@ import type {
 } from '../types/finance';
 
 const STEPS = [
-  { id: 'quotation', label: '1. Em Cotação' },
-  { id: 'pending_approval', label: '2. Aguardando Aprovação' },
-  { id: 'ordered', label: '3. Pedido Enviado' },
-  { id: 'received', label: '4. Baixado' }
+  { id: 'quotation', label: '1. Cotação' },
+  { id: 'pending_approval', label: '2. Aprovação' },
+  { id: 'order_sent', label: '3. Pedido Enviado' },
+  { id: 'tracking', label: '4. Rastreio' },
+  { id: 'receiving', label: '5. Recebimento' },
+  { id: 'received', label: '6. Baixado' }
 ] as const;
 
-function getStepIndex(status: PurchaseOrder['status']): number {
-  if (status === 'quotation') return 0;
-  if (status === 'pending_approval') return 1;
-  if (status === 'ordered' || status === 'approved') return 2;
-  if (status === 'received') return 3;
+function getStepIndex(po: PurchaseOrder): number {
+  if (po.status === 'quotation') return 0;
+  if (po.status === 'pending_approval') return 1;
+  if (po.status === 'ordered' || po.status === 'approved') {
+    if (po.postApprovalStage === 'receiving') return 4;
+    if (po.postApprovalStage === 'tracking') return 3;
+    return 2;
+  }
+  if (po.status === 'received') return 5;
   return -1;
 }
 
@@ -121,7 +128,12 @@ export function PurchaseOrderWorkflowModal({
   // Etapa 2: Motivo da escolha por item (120 chars)
   const [selectionReasons, setSelectionReasons] = useState<Record<string, string>>({});
 
-  // Etapa 3: Rastreio & Previsão por item + Tipo entrega ML
+  // Etapa 3 & 4: Rastreio & Previsão por item + Tipo entrega ML
+  const [sameTrackingForAll, setSameTrackingForAll] = useState(Boolean(po.sameTrackingForAll));
+  const [sharedTrackCode, setSharedTrackCode] = useState(po.items[0]?.trackingCode || '');
+  const [sharedTrackDate, setSharedTrackDate] = useState(
+    po.items[0]?.estimatedDeliveryDate || po.expectedDeliveryDate || todayISO()
+  );
   const [itemTrackCodes, setItemTrackCodes] = useState<Record<string, string>>({});
   const [itemTrackDates, setItemTrackDates] = useState<Record<string, string>>({});
   const [itemMlTypes, setItemMlTypes] = useState<Record<string, MlDeliveryType>>({});
@@ -165,7 +177,7 @@ export function PurchaseOrderWorkflowModal({
     setInvoiceNumber(po.invoiceNumber || '');
   }, [po]);
 
-  const currentStepIdx = getStepIndex(po.status);
+  const currentStepIdx = getStepIndex(po);
   const orderSavingsCents = useMemo(() => computeOrderSavingsBenchmarkCents(po), [po]);
   const allDraftReceived = useMemo(() => areAllPurchaseItemsReceived(draftItems), [draftItems]);
   const hasAnyDivergence = useMemo(
@@ -373,6 +385,7 @@ export function PurchaseOrderWorkflowModal({
 
     await db.purchaseOrders.update(po.id, {
       status: 'ordered',
+      postApprovalStage: 'order_sent',
       items: nextItems,
       approvedBy: userEmail,
       approvedAt: now,
@@ -386,16 +399,56 @@ export function PurchaseOrderWorkflowModal({
       details: `${po.title} aprovado e enviado por ${userEmail}`,
       actorEmail: userEmail
     });
-    onFeedback(`Pedido ${po.code} aprovado e enviado!`);
+    onFeedback(`Pedido ${po.code} aprovado e enviado! Imprima a Ordem de Compra ou avance para o rastreio.`);
   }
 
-  // Etapa 3: Salvar rastreio & previsão por item
+  async function handleAdvancePostApprovalStage(targetStage: 'tracking' | 'receiving') {
+    const now = new Date().toISOString();
+    const actionLabel =
+      targetStage === 'tracking'
+        ? 'Avançou para Rastreio e Previsão'
+        : 'Avançou para Recebimento e Conferência (sem rastreio)';
+    const nextTrail = appendPurchaseAuditEvent(po.auditTrail, {
+      step: po.status,
+      action: actionLabel,
+      actor: userEmail
+    });
+    await db.purchaseOrders.update(po.id, {
+      postApprovalStage: targetStage,
+      auditTrail: nextTrail,
+      updatedAt: now
+    });
+  }
+
+  // Etapa 4: Salvar rastreio & previsão por item (validando padrão Correios)
   async function handleSaveTrackingPerItem() {
+    if (sameTrackingForAll) {
+      const code = sharedTrackCode.trim().toUpperCase();
+      if (!isValidCorreiosTrackingCode(code)) {
+        setErrorMsg('Código de rastreio inválido. Use o padrão dos Correios (ex.: AB123456789BR).');
+        return;
+      }
+    } else {
+      for (const it of po.items) {
+        const code = (itemTrackCodes[it.id] || '').trim().toUpperCase();
+        if (code && !isValidCorreiosTrackingCode(code)) {
+          setErrorMsg(
+            `Código de rastreio inválido para "${it.name}". Use o padrão dos Correios (ex.: AB123456789BR).`
+          );
+          return;
+        }
+      }
+    }
+
     const now = new Date().toISOString();
     const nextItems = po.items.map((it) => ({
       ...it,
-      trackingCode: (itemTrackCodes[it.id] || '').trim().toUpperCase() || undefined,
-      estimatedDeliveryDate: itemTrackDates[it.id] || po.expectedDeliveryDate,
+      trackingCode: sameTrackingForAll
+        ? sharedTrackCode.trim().toUpperCase()
+        : (itemTrackCodes[it.id] || '').trim().toUpperCase() || undefined,
+      estimatedDeliveryDate: sameTrackingForAll
+        ? sharedTrackDate || po.expectedDeliveryDate
+        : itemTrackDates[it.id] || po.expectedDeliveryDate,
       mlDeliveryType: itemMlTypes[it.id] || undefined
     }));
     const dates = nextItems
@@ -406,17 +459,20 @@ export function PurchaseOrderWorkflowModal({
 
     const nextTrail = appendPurchaseAuditEvent(po.auditTrail, {
       step: po.status,
-      action: 'Rastreios e Previsões Atualizados',
+      action: 'Rastreios e Previsões Salvos',
       actor: userEmail,
-      details: `Maior previsão: ${formatDateBR(maxDate)}`
+      details: `${sameTrackingForAll ? `Código único ${sharedTrackCode.trim().toUpperCase()} · ` : ''}Maior previsão: ${formatDateBR(maxDate)}`
     });
 
     await db.purchaseOrders.update(po.id, {
       items: nextItems,
+      sameTrackingForAll,
+      postApprovalStage: 'receiving',
       expectedDeliveryDate: maxDate,
       auditTrail: nextTrail,
       updatedAt: now
     });
+    setErrorMsg(null);
     onFeedback(`Rastreios salvos. Previsão do pedido atualizada para ${formatDateBR(maxDate)}.`);
   }
 
@@ -666,8 +722,8 @@ export function PurchaseOrderWorkflowModal({
 
   return (
     <div className="space-y-5 text-base">
-      {/* Stepper Visual */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      {/* Stepper Visual (6 Etapas) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
         {STEPS.map((st, idx) => {
           const isCurrent = idx === currentStepIdx;
           const isDone = currentStepIdx > idx;
@@ -1174,59 +1230,132 @@ export function PurchaseOrderWorkflowModal({
         </div>
       )}
 
-      {/* ETAPA 3: PEDIDO ENVIADO (RASTREIO POR ITEM + CONFERÊNCIA/RECEBIMENTO) */}
-      {(po.status === 'ordered' || po.status === 'approved') && (
-        <div className="space-y-4">
-          <div className="surface-elevated rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 border border-cyan-500/30">
-            <div>
-              <div className="font-bold text-cyan-400">
-                Ordem de Compra Aprovada — Pronta para Impressão
-              </div>
-              <div className="text-secondary-theme">
-                Aprovada por {po.approvedBy || 'Admin'} em {formatDateBR(po.approvedAt)}
-              </div>
-            </div>
+      {/* ETAPA 3: PEDIDO ENVIADO (IMPRIMIR ORDEM DE COMPRA OU PULAR ETAPA) */}
+      {currentStepIdx === 2 && (
+        <div className="surface-elevated rounded-2xl p-5 space-y-4 border border-cyan-500/30">
+          <div>
+            <h4 className="text-lg font-bold text-cyan-400">
+              3. Pedido Enviado — Ordem de Compra (PDF)
+            </h4>
+            <p className="text-secondary-theme mt-1">
+              Aprovada por {po.approvedBy || 'Admin'} em {formatDateBR(po.approvedAt)}. Imprima a
+              Ordem de Compra ou pule para a etapa de Rastreio e Previsão de Entrega.
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
             <button
               type="button"
               onClick={handlePrintApprovedOrderPdf}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-bold"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-500 text-slate-950 font-bold"
             >
               <Printer className="w-4 h-4" />
               Imprimir Ordem de Compra (PDF)
             </button>
+            <button
+              type="button"
+              onClick={() => void handleAdvancePostApprovalStage('tracking')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold"
+            >
+              Pular / Ir para Rastreio
+              <ArrowRight className="w-4 h-4" />
+            </button>
           </div>
-          {/* Rastreios e Previsão por Item */}
-          <div className="surface-elevated rounded-2xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-primary-theme flex items-center gap-2">
-                <Truck className="w-5 h-5 text-cyan-400" />
-                Rastreio &amp; Previsão por Produto
-              </span>
-              {orderSavingsCents > 0 && (
-                <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-400 font-semibold">
-                  Economizado nesta compra: {formatBRL(orderSavingsCents)}
-                </span>
-              )}
-            </div>
+        </div>
+      )}
 
-            {po.items.map((item) => {
+      {/* ETAPA 4: RASTREIO E PREVISÃO POR PRODUTO */}
+      {currentStepIdx === 3 && (
+        <div className="surface-elevated rounded-2xl p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-primary-theme flex items-center gap-2">
+              <Truck className="w-5 h-5 text-cyan-400" />
+              4. Rastreio &amp; Previsão por Produto (Padrão Correios: AA123456789BR)
+            </span>
+            {orderSavingsCents > 0 && (
+              <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-400 font-semibold">
+                Economizado nesta compra: {formatBRL(orderSavingsCents)}
+              </span>
+            )}
+          </div>
+
+          <label className="inline-flex items-center gap-2 text-primary-theme font-semibold cursor-pointer">
+            <input
+              type="checkbox"
+              checked={sameTrackingForAll}
+              onChange={(e) => setSameTrackingForAll(e.target.checked)}
+              className="w-4 h-4"
+            />
+            Mesmo código para todos os produtos?
+          </label>
+
+          {sameTrackingForAll ? (
+            <div className="surface-card rounded-xl p-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-secondary-theme mb-1">
+                  Código de Rastreio Único (Correios)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ex.: AB123456789BR"
+                  value={sharedTrackCode}
+                  onChange={(e) => setSharedTrackCode(e.target.value.toUpperCase())}
+                  className="w-full surface-elevated rounded-lg px-3 py-2 text-primary-theme font-mono"
+                />
+                {sharedTrackCode.trim() && (
+                  <span
+                    className={`text-sm font-semibold ${
+                      isValidCorreiosTrackingCode(sharedTrackCode)
+                        ? 'text-emerald-400'
+                        : 'text-rose-400'
+                    }`}
+                  >
+                    {isValidCorreiosTrackingCode(sharedTrackCode)
+                      ? 'Padrão Correios válido'
+                      : 'Formato esperado: 2 letras + 9 números + 2 letras'}
+                  </span>
+                )}
+              </div>
+              <div>
+                <label className="block text-secondary-theme mb-1">Data de Entrega Prevista</label>
+                <input
+                  type="date"
+                  value={sharedTrackDate}
+                  onChange={(e) => setSharedTrackDate(e.target.value)}
+                  className="w-full surface-elevated rounded-lg px-3 py-2 text-primary-theme"
+                />
+              </div>
+            </div>
+          ) : (
+            po.items.map((item) => {
               const isMl =
                 (item.productQuotes || []).some((q) => q.selected && q.source === 'mercadolivre') ||
                 supplierName === 'Mercado Livre';
+              const codeVal = (itemTrackCodes[item.id] || '').trim().toUpperCase();
+              const validCode = !codeVal || isValidCorreiosTrackingCode(codeVal);
               return (
                 <div key={item.id} className="surface-card rounded-xl p-3 space-y-2">
-                  <div className="font-semibold text-primary-theme">
-                    {item.name} ({item.quantity}x)
+                  <div className="flex flex-wrap justify-between gap-2 font-semibold text-primary-theme">
+                    <span>
+                      {item.name} ({item.quantity}x)
+                    </span>
+                    {codeVal && (
+                      <span className={validCode ? 'text-emerald-400' : 'text-rose-400'}>
+                        {validCode ? 'Padrão Correios válido' : 'Fora do padrão Correios (AB123456789BR)'}
+                      </span>
+                    )}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <input
                       type="text"
-                      placeholder="Código de rastreio do produto"
+                      placeholder="Código de rastreio (ex.: AB123456789BR)"
                       value={itemTrackCodes[item.id] || ''}
                       onChange={(e) =>
-                        setItemTrackCodes((p) => ({ ...p, [item.id]: e.target.value }))
+                        setItemTrackCodes((p) => ({
+                          ...p,
+                          [item.id]: e.target.value.toUpperCase()
+                        }))
                       }
-                      className="flex-1 min-w-[180px] surface-elevated rounded-lg px-3 py-1.5 text-primary-theme"
+                      className="flex-1 min-w-[200px] surface-elevated rounded-lg px-3 py-1.5 text-primary-theme font-mono"
                     />
                     <input
                       type="date"
@@ -1256,25 +1385,37 @@ export function PurchaseOrderWorkflowModal({
                   </div>
                 </div>
               );
-            })}
+            })
+          )}
 
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => void handleSaveTrackingPerItem()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-semibold"
-              >
-                <Save className="w-4 h-4" />
-                Salvar Rastreios
-              </button>
-            </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => void handleAdvancePostApprovalStage('receiving')}
+              className="px-4 py-2 rounded-xl surface-card text-secondary-theme font-semibold"
+            >
+              Sem rastreio / Ir para Recebimento
+            </button>
+            <button
+              type="button"
+              disabled={sameTrackingForAll && !isValidCorreiosTrackingCode(sharedTrackCode)}
+              onClick={() => void handleSaveTrackingPerItem()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold disabled:opacity-40"
+            >
+              <Save className="w-4 h-4" />
+              Salvar Rastreios
+            </button>
           </div>
+        </div>
+      )}
 
-          {/* Conferência / Recebimento por Item -> Baixa */}
+      {/* ETAPA 5: RECEBIMENTO E CONFERÊNCIA POR ITEM -> BAIXA */}
+      {currentStepIdx === 4 && (
+        <div className="space-y-4">
           <div className="surface-elevated rounded-2xl p-4 space-y-3">
             <h4 className="font-bold text-primary-theme flex items-center gap-2">
               <PackageCheck className="w-5 h-5 text-emerald-400" />
-              Recebimento &amp; Conferência por Item
+              5. Recebimento &amp; Conferência por Item
             </h4>
 
             {draftItems.map((item) => (
@@ -1442,32 +1583,30 @@ export function PurchaseOrderWorkflowModal({
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2">
-              {!allDraftReceived ? (
-                <button
-                  type="button"
-                  onClick={() => void handleSaveOrSettleReceipt(false)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-cyan-500 text-slate-950 font-semibold"
-                >
-                  <Save className="w-4 h-4" />
-                  Salvar Conferência
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void handleSaveOrSettleReceipt(true)}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold"
-                >
-                  <PackageCheck className="w-5 h-5" />
-                  Baixar Pedido
-                </button>
-              )}
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => void handleSaveOrSettleReceipt(false)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-cyan-500 text-slate-950 font-semibold"
+              >
+                <Save className="w-4 h-4" />
+                Salvar Conferência
+              </button>
+              <button
+                type="button"
+                disabled={!allDraftReceived}
+                onClick={() => void handleSaveOrSettleReceipt(true)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <PackageCheck className="w-5 h-5" />
+                Baixar Compra
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ETAPA 4: BAIXADO -> ORDEM DE COBRANÇA PDF */}
+      {/* ETAPA 6: BAIXADO -> IMPRIMIR HISTÓRICO DE COMPRA (PDF) */}
       {po.status === 'received' && (
         <div className="surface-elevated rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 border border-emerald-500/30">
           <div>
@@ -1486,7 +1625,7 @@ export function PurchaseOrderWorkflowModal({
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-500 text-slate-950 font-bold"
           >
             <Printer className="w-4 h-4" />
-            Imprimir Ordem de Cobrança (PDF)
+            Imprimir Histórico de Compra (PDF)
           </button>
         </div>
       )}

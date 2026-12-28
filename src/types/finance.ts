@@ -540,6 +540,8 @@ export interface PurchaseOrder {
   supplierId?: string | null;
   supplierName?: string;
   status: PurchaseOrderStatus;
+  postApprovalStage?: 'order_sent' | 'tracking' | 'receiving';
+  sameTrackingForAll?: boolean;
   items: PurchaseOrderItem[];
   quotes: PurchaseQuote[];
   trackingCodes?: PurchaseTrackingCode[];
