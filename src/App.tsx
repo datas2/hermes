@@ -8,6 +8,7 @@ import { resolveEffectiveAccess } from './lib/accessControl';
 import { Layout, type NavTab } from './components/Layout';
 import { LoginPage } from './components/LoginPage';
 import { DriverChecklistPortal } from './components/DriverChecklistPortal';
+import { DemoFloatingWidget } from './components/DemoFloatingWidget';
 import { DashboardPage } from './pages/DashboardPage';
 import { FinanceHubPage, type FinanceSubTab } from './pages/FinanceHubPage';
 import { CommercialHubPage, type CommercialSubTab } from './pages/CommercialHubPage';
@@ -168,21 +169,30 @@ function HermesShell() {
   if (!user) {
     if (driverPortalOpen) {
       return (
-        <DriverChecklistPortal
-          onBackToLogin={() => {
-            setDriverPortalOpen(false);
-            if (typeof window !== 'undefined' && window.location.search.includes('portal=motorista')) {
-              window.history.replaceState({}, '', window.location.pathname);
-            }
-          }}
-        />
+        <>
+          <DriverChecklistPortal
+            onBackToLogin={() => {
+              setDriverPortalOpen(false);
+              if (typeof window !== 'undefined' && window.location.search.includes('portal=motorista')) {
+                window.history.replaceState({}, '', window.location.pathname);
+              }
+            }}
+          />
+          <DemoFloatingWidget />
+        </>
       );
     }
-    return <LoginPage onOpenDriverPortal={() => setDriverPortalOpen(true)} />;
+    return (
+      <>
+        <LoginPage onOpenDriverPortal={() => setDriverPortalOpen(true)} />
+        <DemoFloatingWidget />
+      </>
+    );
   }
 
   return (
-    <Layout activeTab={activeTab} onSelectTab={setActiveTab}>
+    <>
+      <Layout activeTab={activeTab} onSelectTab={setActiveTab}>
       {activeTab === 'dashboard' && <DashboardPage onNavigate={handleNavigate} />}
       {activeTab === 'finance' && (
         <FinanceHubPage activeSubTab={financeSubTab} onChangeSubTab={setFinanceSubTab} />
@@ -205,6 +215,8 @@ function HermesShell() {
       {activeTab === 'settings' && <SettingsPage />}
       {activeTab === 'help' && <DocsPage onNavigate={handleNavigate} />}
     </Layout>
+    <DemoFloatingWidget />
+    </>
   );
 }
 
