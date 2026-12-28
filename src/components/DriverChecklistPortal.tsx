@@ -14,6 +14,7 @@ import {
   DEFAULT_CHECKLIST_ITEMS,
   evaluateChecklist,
   findRecurringAttentionForVehicle,
+  hasDriverCheckedVehicleToday,
   normalizeDriverCode,
   normalizePlate
 } from '../lib/logistics';
@@ -90,6 +91,22 @@ export function DriverChecklistPortal({ onBackToLogin }: DriverChecklistPortalPr
       return;
     }
 
+    if (
+      hasDriverCheckedVehicleToday({
+        checklists: vehicleChecklists,
+        vehicleId: foundVehicle.id,
+        driverId: foundDriver.id,
+        driverCode: foundDriver.driverCode,
+        driverName: foundDriver.name,
+        today
+      })
+    ) {
+      setLookupError(
+        `O motorista ${foundDriver.name} já avaliou o veículo ${foundVehicle.plate} hoje (${formatDateBR(today)}). Só é permitido 1 checklist por motorista/veículo por dia.`
+      );
+      return;
+    }
+
     setMatchedVehicle(foundVehicle);
     setMatchedDriver(foundDriver);
     setOdometerInput(String(foundVehicle.odometerKm));
@@ -113,6 +130,23 @@ export function DriverChecklistPortal({ onBackToLogin }: DriverChecklistPortalPr
   const handleSubmitChecklist = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!matchedVehicle || !matchedDriver) return;
+    if (
+      hasDriverCheckedVehicleToday({
+        checklists: vehicleChecklists,
+        vehicleId: matchedVehicle.id,
+        driverId: matchedDriver.id,
+        driverCode: matchedDriver.driverCode,
+        driverName: matchedDriver.name,
+        today
+      })
+    ) {
+      setLookupError(
+        `O motorista ${matchedDriver.name} já avaliou o veículo ${matchedVehicle.plate} hoje (${formatDateBR(today)}).`
+      );
+      setMatchedVehicle(null);
+      setMatchedDriver(null);
+      return;
+    }
     setSubmitting(true);
     try {
       const now = new Date().toISOString();
