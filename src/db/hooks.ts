@@ -107,6 +107,16 @@ export function useFinanceData() {
     [],
     []
   );
+  const businessDocumentTemplates = useLiveQuery(
+    () => db.businessDocumentTemplates.orderBy('code').toArray(),
+    [],
+    []
+  );
+  const issuedBusinessDocuments = useLiveQuery(
+    () => db.issuedBusinessDocuments.orderBy('issuedAt').reverse().toArray(),
+    [],
+    []
+  );
 
   return {
     accounts,
@@ -153,6 +163,8 @@ export function useFinanceData() {
     vehicleChecklists,
     vehicleRoutes,
     fuelLogs,
-    trafficFines
+    trafficFines,
+    businessDocumentTemplates,
+    issuedBusinessDocuments
   };
 }

@@ -17,6 +17,7 @@ import { OperationsHubPage, type OperationsSubTab } from './pages/OperationsHubP
 import { LogisticsPage } from './pages/LogisticsPage';
 import { PeoplePage } from './pages/PeoplePage';
 import { FiscalPage } from './pages/FiscalPage';
+import { DocumentsPage } from './pages/DocumentsPage';
 import { RegistryHubPage, type RegistrySubTab } from './pages/RegistryHubPage';
 import { MetricsHubPage } from './pages/MetricsHubPage';
 import { AuditPage } from './pages/AuditPage';
@@ -207,6 +208,7 @@ function HermesShell() {
       {activeTab === 'purchasing' && <PurchasingHubPage />}
       {activeTab === 'people' && <PeoplePage />}
       {activeTab === 'fiscal' && <FiscalPage />}
+      {activeTab === 'documents' && <DocumentsPage />}
       {activeTab === 'metrics' && <MetricsHubPage />}
       {activeTab === 'registry' && (
         <RegistryHubPage activeSubTab={registrySubTab} onChangeSubTab={setRegistrySubTab} />

@@ -46,7 +46,9 @@ const SYNCED_TABLES = [
   'vehicleChecklists',
   'vehicleRoutes',
   'fuelLogs',
-  'trafficFines'
+  'trafficFines',
+  'businessDocumentTemplates',
+  'issuedBusinessDocuments'
 ] as const;
 
 let syncHooksInstalled = false;

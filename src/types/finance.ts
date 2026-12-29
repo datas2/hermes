@@ -18,6 +18,7 @@ export type AppModuleId =
   | 'purchasing'
   | 'people'
   | 'fiscal'
+  | 'documents'
   | 'metrics'
   | 'registry'
   | 'audit'
@@ -1200,4 +1201,40 @@ export interface TrafficFine {
   transactionId?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export type DocumentAreaId =
+  | 'comercial'
+  | 'financeiro'
+  | 'pessoas'
+  | 'logistica'
+  | 'operacoes'
+  | 'compras'
+  | 'fiscal'
+  | 'geral';
+
+export interface BusinessDocumentTemplate {
+  id: string;
+  code: string; // DOC-01
+  area: DocumentAreaId;
+  title: string;
+  description: string;
+  body: string;
+  isSystemDefault?: boolean;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IssuedBusinessDocument {
+  id: string;
+  templateId: string;
+  templateCode: string;
+  templateTitle: string;
+  area: DocumentAreaId;
+  recipientName: string;
+  recipientDocument?: string;
+  renderedBody: string;
+  issuedBy: string;
+  issuedAt: string;
 }

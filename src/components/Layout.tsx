@@ -10,6 +10,7 @@ import {
   CalendarCheck,
   ClipboardList,
   FileSearch,
+  FileText,
   HelpCircle,
   Settings,
   ShoppingCart,
@@ -38,6 +39,7 @@ export type NavTab =
   | 'purchasing'
   | 'people'
   | 'fiscal'
+  | 'documents'
   | 'metrics'
   | 'registry'
   | 'audit'
@@ -69,6 +71,7 @@ const NAV_ITEMS: Array<{
   { id: 'purchasing', label: 'Compras', icon: ShoppingCart, roles: ['admin', 'compras'] },
   { id: 'people', label: 'Pessoas & Folha', icon: Users, roles: ['admin', 'financeiro', 'rh'] },
   { id: 'fiscal', label: 'Fiscal & Documentos', icon: CalendarCheck, roles: ['admin', 'financeiro'] },
+  { id: 'documents', label: 'Documentos & Modelos', icon: FileText, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh', 'logistica'] },
   { id: 'metrics', label: 'Métricas', icon: BarChart3, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh', 'logistica'] },
   { id: 'registry', label: 'Cadastros', icon: FolderKanban, roles: ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'logistica'] },
   { id: 'audit', label: 'Auditoria', icon: FileSearch, roles: ['admin'] },
