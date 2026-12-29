@@ -265,7 +265,8 @@ export type DocumentTemplateKind =
   | 'payslip'
   | 'accountant_package'
   | 'audit_report'
-  | 'logistics_romaneio';
+  | 'logistics_romaneio'
+  | 'business_doc';
 
 export interface DocumentTemplate {
   kind: DocumentTemplateKind;

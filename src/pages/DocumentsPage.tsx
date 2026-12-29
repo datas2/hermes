@@ -203,7 +203,7 @@ export function DocumentsPage() {
       .map((line) => [line || ' ']);
     const html = buildFormattedDocumentHtml({
       settings: financeSettings,
-      kind: 'proposal',
+      kind: 'business_doc',
       documentSubtitle: `${code} — ${title} (${areaLabel})`,
       metaPairs: [
         { label: 'Documento', value: title },
