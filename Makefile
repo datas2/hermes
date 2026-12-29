@@ -99,6 +99,23 @@ deploy-cloudrun: ## Build to Artifact Registry and deploy to Cloud Run (us-centr
 		--cpu 1 \
 		--concurrency 80 \
 		--port 8080
+	
+deploy-cloudrun-demo: ## Build to Artifact Registry and deploy to Cloud Run (us-central1, min=0, max=3, 512Mi)
+	@test -n "$(GCP_PROJECT)" || (echo "Error: set GCP_PROJECT or run 'gcloud config set project <ID>'" && exit 1)
+	gcloud artifacts repositories create $(AR_REPO) --repository-format=docker --location=$(CLOUDRUN_REGION) 2>/dev/null || true
+	gcloud builds submit --tag $(AR_IMAGE) .
+	gcloud run deploy $(CLOUDRUN_SERVICE) \
+		--image $(AR_IMAGE) \
+		--region $(CLOUDRUN_REGION) \
+		--allow-unauthenticated \
+		--min-instances 0 \
+		--max-instances 3 \
+		--timeout 30s \
+		--memory 512Mi \
+		--cpu 1 \
+		--concurrency 80 \
+		--port 8080 \
+		--set-env-vars "NODE_ENV=production,ALLOW_DEMO_LOGIN=true,SESSION_SECRET=<CHAVE_ALEATORIA_32_CHARS>"
 
 clean-ar: ## Keep only the 3 most recent Docker images in Artifact Registry
 	@test -n "$(GCP_PROJECT)" || (echo "Error: set GCP_PROJECT or run 'gcloud config set project <ID>'" && exit 1)
