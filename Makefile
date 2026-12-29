@@ -1,13 +1,19 @@
-.PHONY: help install dev chrome edge browser prod prod-chrome prod-edge test check typecheck build docker-build deploy-cloudrun clean-ar clean
+.PHONY: help install dev chrome edge browser prod prod-chrome prod-edge test check typecheck build docker-build setup-service-accounts deploy-cloudrun deploy-cloudrun-demo clean-ar clean
 
 DEV_URL := http://localhost:5173
 PROD_URL := http://localhost:3001
 
 CLOUDRUN_SERVICE ?= hermes
+CLOUDRUN_DEMO_SERVICE ?= hermes-demo
 CLOUDRUN_REGION ?= us-central1
 AR_REPO ?= hermes
 GCP_PROJECT ?= $(shell gcloud config get-value project 2>/dev/null)
 AR_IMAGE = $(CLOUDRUN_REGION)-docker.pkg.dev/$(GCP_PROJECT)/$(AR_REPO)/$(CLOUDRUN_SERVICE):latest
+AR_DEMO_IMAGE = $(CLOUDRUN_REGION)-docker.pkg.dev/$(GCP_PROJECT)/$(AR_REPO)/$(CLOUDRUN_DEMO_SERVICE):latest
+PROD_SA_NAME ?= hermes-prod-sa
+DEMO_SA_NAME ?= hermes-demo-sa
+PROD_SA = $(PROD_SA_NAME)@$(GCP_PROJECT).iam.gserviceaccount.com
+DEMO_SA = $(DEMO_SA_NAME)@$(GCP_PROJECT).iam.gserviceaccount.com
 
 help: ## Show available commands
 	@echo "MCS Metro — Development Commands"
@@ -84,6 +90,24 @@ prod-edge: build ## Start production server and open in Microsoft Edge
 docker-build: ## Build production Docker image locally
 	docker build -t $(CLOUDRUN_SERVICE) .
 
+setup-service-accounts: ## Create dedicated least-privilege Service Accounts for Prod and Demo Cloud Run services
+	@test -n "$(GCP_PROJECT)" || (echo "Error: set GCP_PROJECT or run 'gcloud config set project <ID>'" && exit 1)
+	gcloud iam service-accounts create $(PROD_SA_NAME) \
+		--project=$(GCP_PROJECT) \
+		--display-name="Hermes Production Cloud Run SA" 2>/dev/null || true
+	gcloud iam service-accounts create $(DEMO_SA_NAME) \
+		--project=$(GCP_PROJECT) \
+		--display-name="Hermes Public Demo Cloud Run SA" 2>/dev/null || true
+	gcloud projects add-iam-policy-binding $(GCP_PROJECT) \
+		--member="serviceAccount:$(PROD_SA)" \
+		--role="roles/cloudsql.client" >/dev/null
+	gcloud projects add-iam-policy-binding $(GCP_PROJECT) \
+		--member="serviceAccount:$(PROD_SA)" \
+		--role="roles/secretmanager.secretAccessor" >/dev/null
+	gcloud projects add-iam-policy-binding $(GCP_PROJECT) \
+		--member="serviceAccount:$(DEMO_SA)" \
+		--role="roles/logging.logWriter" >/dev/null
+
 deploy-cloudrun: ## Build to Artifact Registry and deploy to Cloud Run (us-central1, min=0, max=3, 512Mi)
 	@test -n "$(GCP_PROJECT)" || (echo "Error: set GCP_PROJECT or run 'gcloud config set project <ID>'" && exit 1)
 	gcloud artifacts repositories create $(AR_REPO) --repository-format=docker --location=$(CLOUDRUN_REGION) 2>/dev/null || true
@@ -91,6 +115,7 @@ deploy-cloudrun: ## Build to Artifact Registry and deploy to Cloud Run (us-centr
 	gcloud run deploy $(CLOUDRUN_SERVICE) \
 		--image $(AR_IMAGE) \
 		--region $(CLOUDRUN_REGION) \
+		--service-account $(PROD_SA) \
 		--allow-unauthenticated \
 		--min-instances 0 \
 		--max-instances 3 \
@@ -100,13 +125,14 @@ deploy-cloudrun: ## Build to Artifact Registry and deploy to Cloud Run (us-centr
 		--concurrency 80 \
 		--port 8080
 	
-deploy-cloudrun-demo: ## Build to Artifact Registry and deploy to Cloud Run (us-central1, min=0, max=3, 512Mi)
+deploy-cloudrun-demo: ## Build to Artifact Registry and deploy Public Demo to Cloud Run (us-central1, min=0, max=3, 512Mi)
 	@test -n "$(GCP_PROJECT)" || (echo "Error: set GCP_PROJECT or run 'gcloud config set project <ID>'" && exit 1)
 	gcloud artifacts repositories create $(AR_REPO) --repository-format=docker --location=$(CLOUDRUN_REGION) 2>/dev/null || true
-	gcloud builds submit --tag $(AR_IMAGE) .
-	gcloud run deploy $(CLOUDRUN_SERVICE) \
-		--image $(AR_IMAGE) \
+	gcloud builds submit --tag $(AR_DEMO_IMAGE) .
+	gcloud run deploy $(CLOUDRUN_DEMO_SERVICE) \
+		--image $(AR_DEMO_IMAGE) \
 		--region $(CLOUDRUN_REGION) \
+		--service-account $(DEMO_SA) \
 		--allow-unauthenticated \
 		--min-instances 0 \
 		--max-instances 3 \
