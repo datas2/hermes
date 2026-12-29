@@ -1,0 +1,13 @@
+# Prevent gcloud from inheriting Python's `lib/` rule in .gitignore (which skips src/lib/)
+.gcloudignore
+.git
+.github
+node_modules/
+dist/
+dist-server/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+coverage/
