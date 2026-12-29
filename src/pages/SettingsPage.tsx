@@ -100,6 +100,9 @@ export function SettingsPage() {
       .toFixed(2)
       .replace('.', ',')
   );
+  const [enableDriverPortal, setEnableDriverPortal] = useState(
+    () => financeSettings?.enableDriverChecklistPortal ?? true
+  );
   const [slaCritical, setSlaCritical] = useState(
     () => financeSettings?.slaPolicy?.criticalHours ?? 4
   );
@@ -277,6 +280,10 @@ export function SettingsPage() {
       logisticsFuelDropPct: Math.max(5, Math.min(80, logisticsFuelDropPct)),
       logisticsDocWarnDays: Math.max(1, logisticsDocWarnDays),
       logisticsCorrectiveBenchmarkCents: Math.max(0, parseBRLInput(logisticsBenchmarkInput)),
+      enableDriverChecklistPortal:
+        user?.role === 'admin'
+          ? enableDriverPortal
+          : financeSettings?.enableDriverChecklistPortal,
       purchaseApprovalLimitCents: parseBRLInput(approvalLimitInput),
       stockCoverageAlertDays: Math.max(1, Math.min(365, stockAlertDays)),
       inactivityTimeoutMinutes: Math.max(0, inactivityMinutes),
@@ -893,7 +900,16 @@ export function SettingsPage() {
               </div>
 
               {isAdmin && (
-                <div className="pt-3 border-t border-theme space-y-2">
+                <div className="pt-3 border-t border-theme space-y-3">
+                  <label className="flex items-center gap-2 text-primary-theme cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={enableDriverPortal}
+                      onChange={(e) => setEnableDriverPortal(e.target.checked)}
+                      className="rounded"
+                    />
+                    Ativar Portal do Checklist do Motorista na tela inicial (sem login)
+                  </label>
                   <p className="font-semibold text-primary-theme">
                     Política Oficial de SLA — Chamados (horas)
                   </p>

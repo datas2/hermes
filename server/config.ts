@@ -18,6 +18,7 @@ export interface ServerConfig {
   sessionSecret: string;
   allowedEmails: Map<string, UserRole>;
   allowDevLogin: boolean;
+  allowDemoLogin: boolean;
   databaseUrl: string;
   storageMode: StorageMode;
 }
@@ -77,6 +78,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     sessionSecret,
     allowedEmails: parseAllowedEmails(env.ALLOWED_EMAILS),
     allowDevLogin: env.ALLOW_DEV_LOGIN === 'true' && nodeEnv !== 'production',
+    allowDemoLogin: storageMode === 'demo' && env.ALLOW_DEMO_LOGIN !== 'false',
     databaseUrl,
     storageMode
   };

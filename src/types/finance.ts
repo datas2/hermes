@@ -290,6 +290,7 @@ export interface FinanceSettings {
   logisticsFuelDropPct?: number;
   logisticsDocWarnDays?: number;
   logisticsCorrectiveBenchmarkCents?: number;
+  enableDriverChecklistPortal?: boolean;
   purchaseApprovalLimitCents?: number;
   stockCoverageAlertDays?: number;
   payrollTaxRegime?: PayrollTaxRegime;

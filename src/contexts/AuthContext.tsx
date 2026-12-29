@@ -4,6 +4,7 @@ import type { UserRole, UserSession } from '../types/finance';
 interface HealthStatus {
   oauthConfigured: boolean;
   allowDevLogin: boolean;
+  allowDemoLogin?: boolean;
   allowedCount: number;
   storageMode?: 'demo' | 'postgres';
 }

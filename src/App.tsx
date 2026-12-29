@@ -167,25 +167,50 @@ function HermesShell() {
     );
   }
 
+  const driverPortalEnabled = financeSettings?.enableDriverChecklistPortal !== false;
+
   if (!user) {
     if (driverPortalOpen) {
       return (
         <>
-          <DriverChecklistPortal
-            onBackToLogin={() => {
-              setDriverPortalOpen(false);
-              if (typeof window !== 'undefined' && window.location.search.includes('portal=motorista')) {
-                window.history.replaceState({}, '', window.location.pathname);
-              }
-            }}
-          />
+          {driverPortalEnabled ? (
+            <DriverChecklistPortal
+              onBackToLogin={() => {
+                setDriverPortalOpen(false);
+                if (
+                  typeof window !== 'undefined' &&
+                  window.location.search.includes('portal=motorista')
+                ) {
+                  window.history.replaceState({}, '', window.location.pathname);
+                }
+              }}
+            />
+          ) : (
+            <div className="min-h-screen flex items-center justify-center p-6">
+              <div className="surface-card max-w-md rounded-2xl p-6 text-center space-y-3 text-base">
+                <p className="font-semibold text-primary-theme">
+                  Portal do Motorista desativado pelo Administrador.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setDriverPortalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold"
+                >
+                  Voltar ao Login
+                </button>
+              </div>
+            </div>
+          )}
           <DemoFloatingWidget />
         </>
       );
     }
     return (
       <>
-        <LoginPage onOpenDriverPortal={() => setDriverPortalOpen(true)} />
+        <LoginPage
+          onOpenDriverPortal={() => setDriverPortalOpen(true)}
+          driverPortalEnabled={driverPortalEnabled}
+        />
         <DemoFloatingWidget />
       </>
     );

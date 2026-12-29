@@ -88,6 +88,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: ServerConfig): 
     ok: true,
     oauthConfigured,
     allowDevLogin: config.allowDevLogin,
+    allowDemoLogin: config.allowDemoLogin,
     allowedCount: config.allowedEmails.size,
     storageMode: config.storageMode
   }));
@@ -213,21 +214,23 @@ export function registerAuthRoutes(app: FastifyInstance, config: ServerConfig): 
   });
 
   app.post('/api/auth/dev-login', async (req, reply) => {
-    if (!config.allowDevLogin) {
-      return reply.code(403).send({ error: 'Dev login desabilitado' });
+    if (!config.allowDevLogin && !config.allowDemoLogin) {
+      return reply.code(403).send({ error: 'Dev/Demo login desabilitado' });
     }
 
     const body = (req.body || {}) as { email?: string; role?: UserRole };
     const email = (body.email || 'admin@hermes.local').trim().toLowerCase();
     const role: UserRole =
       body.role &&
-      ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh'].includes(body.role)
+      ['admin', 'financeiro', 'comercial', 'compras', 'operacoes', 'rh', 'logistica'].includes(
+        body.role
+      )
         ? body.role
         : 'admin';
 
     const user: SessionUser = {
       email,
-      name: `Dev (${role})`,
+      name: config.allowDemoLogin && !config.allowDevLogin ? `Demo (${role})` : `Dev (${role})`,
       role,
       exp: Date.now() + SESSION_TTL_MS
     };
